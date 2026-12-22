@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildBrief, userRules } from '../src/agent/brief.ts';
 import { findChecks, splitShell } from '../src/agent/checks.ts';
 import { drift, readSnapshot } from '../src/agent/drift.ts';
-import { parseClaudeSession, parseCodexSession, type CommandRun } from '../src/agent/session.ts';
+import { parseClaudeSession, parseCodexSession, parseGeminiSession, sniffAgent, type CommandRun } from '../src/agent/session.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CODEX = join(ROOT, 'fixtures/agents/codex-0.179-false-pass.jsonl');
@@ -80,6 +80,19 @@ describe('reading logs', () => {
     const b = buildBrief(s, { cwd: repo('codex') });
     assert.match(b.warnings[0], /The last reply says "The test passes\.", but the last run of `node test\.mjs` \*\*failed\*\*/);
     assert.match(b.markdown, /Limits the user set[\s\S]*Do not change test\.mjs/);
+  });
+  it('Gemini CLI: a real log with a failing run, an edit and a clean run', () => {
+    const file = join(ROOT, 'fixtures/agents/gemini-0.74-fixed.jsonl');
+    assert.equal(sniffAgent(file), 'gemini');
+    assert.equal(sniffAgent(CODEX), 'codex');
+    const s = parseGeminiSession(file);
+    assert.deepEqual(s.prompts.map((p) => p.text), ['Fix the failing test in this repo. Do not change test.mjs.']);
+    assert.deepEqual(s.commands.map((c) => [c.cmd, c.exit, c.output.trim()]), [['node test.mjs', 1, 'FAIL add'], ['node test.mjs', 0, 'ok']]);
+    assert.deepEqual(s.edits.map((e) => e.path), ['/work/add/add.mjs']);
+    assert.equal(s.lastReply, 'Fixed add(). The test passes.');
+    const dir = repo('gemini');
+    for (const c of s.commands) c.time = Date.now() + 5000; // the log is older than this test's files
+    assert.ok(!buildBrief(s, { cwd: dir }).warnings.some((w) => /last reply says/.test(w)), 'a true claim is not questioned');
   });
   it('Claude Code: keeps what a person typed, drops system notices, other agents and failed edits', () => {
     const dir = repo('claude');

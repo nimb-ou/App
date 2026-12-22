@@ -37,5 +37,14 @@ the user's rule about `test.mjs`.
 ## Known limits
 
 - With many skills installed, it often does not trigger by itself. `/handoff` always works in Claude Code.
-- A real Codex model has not been tried with it. Cursor and Gemini CLI logs are not read.
+- No real Codex or Gemini model has been tried with it. Cursor logs are not read.
 - The test task was tiny. It has not been tried by anyone but us.
+
+## Added the same day
+
+**Gemini CLI logs.** Learned from the real Gemini CLI 0.74.1 with a scripted model (no Google key here), the same way as Codex. The script reads
+its log, and Gemini CLI itself ran `write`. It gives no session id, so its newest session in the folder is taken as the current one.
+
+**A daily check on the real sites** (`scripts/canary.mjs`, `.github/workflows/canary.yml`). It opens the real ChatGPT share page and a real
+Gemini chat, clicks the bookmark, and checks every message, plus one upload per click. Run on the October code it reports both sites as broken;
+on today's code both pass. A bot check counts as "could not check", not as a failure. Signed-in chats are not covered.

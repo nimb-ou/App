@@ -14,7 +14,7 @@ npx skills add nimb-ou/App --skill handoff
   and it warns when they contradict the log.
 - **Nothing leaves your machine.** No network access, no dependencies, 40 KB. Briefs stay out of git, with keys and emails redacted.
 
-Reads Claude Code and Codex logs. Any agent can read the brief it writes. Cursor and Gemini CLI logs are not supported yet.
+Reads Claude Code, Codex and Gemini CLI logs. Any agent can read the brief it writes. Cursor logs are not supported yet.
 How it was built and tested: [journal 12](docs/journal/2026-12-22-12-handoff-skill.md).
 
 ## Baton for chat apps
