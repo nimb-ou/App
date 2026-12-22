@@ -1,5 +1,6 @@
 // Build:
 //   dist/baton.mjs                      single-file CLI (runs on Node ≥18 without TypeScript support)
+//   skills/handoff/scripts/handoff.mjs  the handoff skill's script (src/agent)
 //   skills/baton/scripts/baton.mjs      same file, shipped inside the Agent Skill
 //   web/dist/baton.html                 standalone web app (full document, works from file:// or any static host)
 //   web/dist/artifact.html              same app as body content for the claude.ai Artifact viewer
@@ -16,6 +17,16 @@ await build({
   format: 'esm',
   target: 'node18',
   outfile: root + 'dist/baton.mjs',
+  legalComments: 'none',
+});
+// The handoff skill's script: small, no network, no dependencies.
+await build({
+  entryPoints: [root + 'src/agent/cli.ts'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node18',
+  outfile: root + 'skills/handoff/scripts/handoff.mjs',
   legalComments: 'none',
 });
 mkdirSync(root + 'skills/baton/scripts', { recursive: true });

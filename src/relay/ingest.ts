@@ -106,7 +106,7 @@ export function isCapture(x: unknown): x is Capture {
 }
 
 /** Bookmarklet version. Pages can tell an old bookmark from a new one (the capture carries `v`). */
-export const BOOKMARKLET_VERSION = 2;
+export const BOOKMARKLET_VERSION = 3;
 
 // The bookmarklet body, kept as plain JS. String.raw keeps regex backslashes intact; __RELAY__ is filled in below.
 // Flow: start reading the chat at once, show a small chooser (Claude / ChatGPT / Gemini / link) in a closed shadow
@@ -117,12 +117,12 @@ export const BOOKMARKLET_VERSION = 2;
 const BOOKMARKLET_JS = String.raw`(()=>{const R='__RELAY__',V=__V__,H=location.host,P=location.pathname;
 if(window.__batonOpen){window.__batonOpen();return}window.__batonOpen=()=>{};
 const d={url:location.href,title:document.title,v:V};let info='';
-const dom=()=>{const S=[['user-query','model-response','.query-text','message-content'],['[data-message-author-role="user"]','[data-message-author-role="assistant"]'],['[data-testid="user-message"]','.font-claude-response, .font-claude-message']];
+const dom=()=>{const S=[['user-query','model-response','.query-text','message-content'],['[data-message-author-role="user"]','[data-message-author-role="assistant"]'],['[data-message-role="user"]','[data-message-role="assistant"]','[data-user-message-copy]'],['[data-testid="user-message"]','.font-claude-response, .font-claude-message']];
 for(const[u,a,ut,at]of S){const all=[...document.querySelectorAll(u+', '+a)],ns=all.filter(n=>!all.some(o=>o!==n&&o.contains(n)));
-const m=ns.map(n=>{const U=n.matches(u),sel=U?ut:at,src=(sel&&n.querySelector(sel))||n,c=src.cloneNode(true);c.querySelectorAll('button,svg,[aria-hidden="true"],style,script,.sr-only,.cdk-visually-hidden,.visually-hidden').forEach(x=>x.remove());return{role:U?'user':'assistant',content:(c.innerText||c.textContent||'').replace(/\n{3,}/g,'\n\n').trim()}}).filter(t=>t.content);
+const m=ns.map(n=>{const U=n.matches(u),sel=U?ut:at,src=(sel&&n.querySelector(sel))||n,c=src.cloneNode(true);c.querySelectorAll('button,svg,[aria-hidden="true"]:not(.query-text-line),style,script,.sr-only,.cdk-visually-hidden,.visually-hidden').forEach(x=>x.remove());return{role:U?'user':'assistant',content:(c.innerText||c.textContent||'').replace(/\n{3,}/g,'\n\n').trim()}}).filter(t=>t.content);
 if(m.length)return m}return null};
 const cap=(async()=>{try{
-if(/\/share\//.test(P)&&/chatgpt\.com|openai\.com/.test(H)){d.html=document.documentElement.outerHTML;info='Shared ChatGPT chat, with recoverable files'}
+if(/\/share\//.test(P)&&/chatgpt\.com|openai\.com/.test(H)){d.html=document.documentElement.outerHTML;info='Shared ChatGPT chat (messages; ChatGPT leaves out code and files)'}
 else if(/chatgpt\.com|chat\.openai\.com/.test(H)&&/\/c\//.test(P)){const id=(P.match(/\/c\/([0-9a-f-]{20,})/)||[])[1];const s=await(await fetch('/api/auth/session')).json();const h={authorization:'Bearer '+s.accessToken};const a=(document.cookie.match(/(?:^|; )_account=([^;]+)/)||[])[1];if(a)h['chatgpt-account-id']=decodeURIComponent(a);const r=await fetch('/backend-api/conversation/'+id,{headers:h});if(r.ok){d.chatgpt=await r.json();info='Full conversation, including tool outputs'}else d.messages=dom()}
 else if(H==='claude.ai'&&/\/chat\//.test(P)){const id=(P.match(/\/chat\/([0-9a-f-]{20,})/)||[])[1];const o=await(await fetch('/api/organizations')).json();const g=(o.find(x=>(x.capabilities||[]).includes('chat'))||o[0]).uuid;const r=await fetch('/api/organizations/'+g+'/chat_conversations/'+id+'?tree=True&rendering_mode=messages&render_all_tools=true');if(r.ok){d.claude=await r.json();info=(d.claude.chat_messages||[]).length+' messages, including artifacts'}else d.messages=dom()}
 else{d.messages=dom()}
@@ -155,7 +155,7 @@ try{w.document.title='Baton';const b=w.document.body;b.style.cssText='margin:0;h
 st.textContent='Packing…';await cap;
 if(d.error){try{w.close()}catch(_){}st.textContent='⚠ '+d.error;busy=0;return}
 d.to=to;const pop=()=>{const f=e=>{if(e.origin===R&&e.data==='baton:ready'){e.source.postMessage(d,R);removeEventListener('message',f)}};addEventListener('message',f);w.location.href=R+'/receive'};
-if(/(^|\.)gemini\.google\.com$/.test(H))pop();else{let done=0;const v=e=>{if(!done&&/form-action/.test(e.violatedDirective||e.effectiveDirective)){done=1;pop()}};addEventListener('securitypolicyviolation',v);
+if(/(^|\.)gemini\.google\.com$/.test(H))pop();else{let done=0;const v=e=>{if(!done&&e.disposition!=='report'&&/form-action/.test(e.violatedDirective||e.effectiveDirective)){done=1;pop()}};addEventListener('securitypolicyviolation',v);
 const F=E('form','display:none');F.method='POST';F.action=R+'/api/ingest-form';F.target=N;F.acceptCharset='utf-8';const t=E('textarea');t.name='d';t.value=JSON.stringify(d);F.append(t);document.documentElement.append(F);F.submit();F.remove();setTimeout(()=>removeEventListener('securitypolicyviolation',v),5000)}
 st.textContent='✓ Opened in a new tab';setTimeout(close,1800)}})()`;
 

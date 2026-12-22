@@ -17,11 +17,11 @@ jobs:
       - name: Built artifacts are up to date
         run: |
           npm run build
-          git diff --exit-code -- dist skills/baton/scripts web/dist extension/dist
+          git diff --exit-code -- dist skills/baton/scripts skills/handoff/scripts web/dist extension/dist
       - name: Bundled CLI smoke test (no TypeScript)
         run: node dist/baton.mjs inspect fixtures/chatgpt-share-cricket-stumping.html.gz
   extension-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.56.1 cannot install Chromium on 26.04, which ubuntu-latest now is
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

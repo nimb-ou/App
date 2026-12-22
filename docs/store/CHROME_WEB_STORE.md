@@ -88,6 +88,9 @@ https://baton-relay.nimitjain-248.workers.dev
 
 ## Verified before submission (real, 2026-10-12)
 
+> **Out of date since December 2026:** ChatGPT share pages no longer include code, so files are not rebuilt from them
+> ([journal 11](../journal/2026-12-22-11-reassessment.md)). Retake the screenshots and re-check the claims before submitting.
+
 - The branded extension, loaded in Chromium on the real shared ChatGPT chat: captured 8 prompts, rebuilt 13 files, listed 16 lost.
 - "Get a link" with default settings created `BTN-YKF3-G44M-JEQP` on the live server, and its `.md` served the brief.
 - The end-to-end suite (`npm run test:e2e`) passes: capture, tab-to-tab injection with files, DOM fallback, Gemini pickup.

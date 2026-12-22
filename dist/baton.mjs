@@ -356,7 +356,42 @@ function findShareConversation(root) {
   }
   throw new Error("ChatGPT share: conversation data not found in page payload");
 }
+var WEB_DATA_RE = /<script[^>]*\bid="__WEB_MOBILE_DATA__"[^>]*>([\s\S]*?)<\/script>/;
+function isChatGPTShareHtml(html) {
+  return html.includes("streamController.enqueue") || WEB_DATA_RE.test(html);
+}
+function parseWebData(raw, url) {
+  const root = JSON.parse(raw);
+  const conv = isRecord(root) && isRecord(root.conversation) ? root.conversation : void 0;
+  const messages = Array.isArray(conv?.messages) ? conv.messages.filter(isRecord) : [];
+  if (!messages.length) throw new Error("ChatGPT share: no messages found in the page data");
+  const events = [];
+  let worked = 0;
+  for (const m of messages) {
+    const id = asString(m.id) || `m${events.length + 1}`;
+    const role = m.role === "user" ? "user" : "assistant";
+    const summary = asString(m.reasoningSummary).trim();
+    if (summary) {
+      worked++;
+      events.push({ id: `${id}-r`, kind: "reasoning", role: "assistant", text: summary });
+    }
+    const text2 = asString(m.content).trim();
+    if (text2) events.push({ id, kind: "message", role, text: text2 });
+  }
+  const shared = isRecord(conv?.sharedSource) ? conv.sharedSource : {};
+  const loss = [
+    { category: "tool-steps", count: Math.max(1, worked), severity: "high", detail: "ChatGPT share pages no longer include tool calls, code or their outputs, so files made in the chat cannot be rebuilt from the link. Capture the original chat while signed in, or use a data export, to get them." }
+  ];
+  return {
+    title: asString(conv?.title) || "ChatGPT conversation",
+    source: { kind: "chatgpt-share", tool: "ChatGPT", url, conversationId: asString(shared.id) || void 0 },
+    events,
+    loss
+  };
+}
 function parseChatGPTShareHtml(html, url) {
+  const web = html.match(WEB_DATA_RE)?.[1];
+  if (web && !html.includes("streamController.enqueue")) return parseWebData(web, url);
   const root = decodeFromHtml(html);
   const conv = findShareConversation(root);
   return parseChatGPTConversation(conv, { kind: "chatgpt-share", url });
@@ -801,7 +836,7 @@ function detectFormat(text2, filename = "") {
   const t = text2.trimStart();
   const name = filename.toLowerCase();
   if (t.startsWith("<") || name.endsWith(".html") || name.endsWith(".htm")) {
-    if (t.includes("streamController.enqueue")) return { kind: "chatgpt-share", reason: "HTML with React Router stream (ChatGPT share page)" };
+    if (isChatGPTShareHtml(t)) return { kind: "chatgpt-share", reason: "HTML with ChatGPT share-page conversation data" };
     return { kind: "unknown", reason: "HTML without a recognised conversation payload" };
   }
   if (name.endsWith(".jsonl") || isJsonl(t)) {
@@ -2363,7 +2398,7 @@ async function fetchShare(url, timeoutMs = 3e4) {
     const res = await fetch(url, { headers: { "user-agent": UA, accept: "text/html" }, signal: ctrl.signal, redirect: "follow" });
     if (!res.ok) throw new Error(`Fetching share link failed: HTTP ${res.status}. The link may be private, deleted, or rate-limited. Try saving the page (Ctrl/Cmd+S) and passing the .html file.`);
     const text2 = await res.text();
-    if (!text2.includes("streamController.enqueue")) {
+    if (!isChatGPTShareHtml(text2)) {
       throw new Error("The page did not contain conversation data (possibly a login or bot-check page). Save the page from your browser and pass the .html file instead.");
     }
     return { text: text2, filename: "share.html", url };
@@ -3543,16 +3578,16 @@ function captureToIngest(d) {
 function isCapture(x) {
   return !!x && typeof x === "object" && typeof x.url === "string" && !("source" in x);
 }
-var BOOKMARKLET_VERSION = 2;
+var BOOKMARKLET_VERSION = 3;
 var BOOKMARKLET_JS = String.raw`(()=>{const R='__RELAY__',V=__V__,H=location.host,P=location.pathname;
 if(window.__batonOpen){window.__batonOpen();return}window.__batonOpen=()=>{};
 const d={url:location.href,title:document.title,v:V};let info='';
-const dom=()=>{const S=[['user-query','model-response','.query-text','message-content'],['[data-message-author-role="user"]','[data-message-author-role="assistant"]'],['[data-testid="user-message"]','.font-claude-response, .font-claude-message']];
+const dom=()=>{const S=[['user-query','model-response','.query-text','message-content'],['[data-message-author-role="user"]','[data-message-author-role="assistant"]'],['[data-message-role="user"]','[data-message-role="assistant"]','[data-user-message-copy]'],['[data-testid="user-message"]','.font-claude-response, .font-claude-message']];
 for(const[u,a,ut,at]of S){const all=[...document.querySelectorAll(u+', '+a)],ns=all.filter(n=>!all.some(o=>o!==n&&o.contains(n)));
-const m=ns.map(n=>{const U=n.matches(u),sel=U?ut:at,src=(sel&&n.querySelector(sel))||n,c=src.cloneNode(true);c.querySelectorAll('button,svg,[aria-hidden="true"],style,script,.sr-only,.cdk-visually-hidden,.visually-hidden').forEach(x=>x.remove());return{role:U?'user':'assistant',content:(c.innerText||c.textContent||'').replace(/\n{3,}/g,'\n\n').trim()}}).filter(t=>t.content);
+const m=ns.map(n=>{const U=n.matches(u),sel=U?ut:at,src=(sel&&n.querySelector(sel))||n,c=src.cloneNode(true);c.querySelectorAll('button,svg,[aria-hidden="true"]:not(.query-text-line),style,script,.sr-only,.cdk-visually-hidden,.visually-hidden').forEach(x=>x.remove());return{role:U?'user':'assistant',content:(c.innerText||c.textContent||'').replace(/\n{3,}/g,'\n\n').trim()}}).filter(t=>t.content);
 if(m.length)return m}return null};
 const cap=(async()=>{try{
-if(/\/share\//.test(P)&&/chatgpt\.com|openai\.com/.test(H)){d.html=document.documentElement.outerHTML;info='Shared ChatGPT chat, with recoverable files'}
+if(/\/share\//.test(P)&&/chatgpt\.com|openai\.com/.test(H)){d.html=document.documentElement.outerHTML;info='Shared ChatGPT chat (messages; ChatGPT leaves out code and files)'}
 else if(/chatgpt\.com|chat\.openai\.com/.test(H)&&/\/c\//.test(P)){const id=(P.match(/\/c\/([0-9a-f-]{20,})/)||[])[1];const s=await(await fetch('/api/auth/session')).json();const h={authorization:'Bearer '+s.accessToken};const a=(document.cookie.match(/(?:^|; )_account=([^;]+)/)||[])[1];if(a)h['chatgpt-account-id']=decodeURIComponent(a);const r=await fetch('/backend-api/conversation/'+id,{headers:h});if(r.ok){d.chatgpt=await r.json();info='Full conversation, including tool outputs'}else d.messages=dom()}
 else if(H==='claude.ai'&&/\/chat\//.test(P)){const id=(P.match(/\/chat\/([0-9a-f-]{20,})/)||[])[1];const o=await(await fetch('/api/organizations')).json();const g=(o.find(x=>(x.capabilities||[]).includes('chat'))||o[0]).uuid;const r=await fetch('/api/organizations/'+g+'/chat_conversations/'+id+'?tree=True&rendering_mode=messages&render_all_tools=true');if(r.ok){d.claude=await r.json();info=(d.claude.chat_messages||[]).length+' messages, including artifacts'}else d.messages=dom()}
 else{d.messages=dom()}
@@ -3585,7 +3620,7 @@ try{w.document.title='Baton';const b=w.document.body;b.style.cssText='margin:0;h
 st.textContent='Packing…';await cap;
 if(d.error){try{w.close()}catch(_){}st.textContent='⚠ '+d.error;busy=0;return}
 d.to=to;const pop=()=>{const f=e=>{if(e.origin===R&&e.data==='baton:ready'){e.source.postMessage(d,R);removeEventListener('message',f)}};addEventListener('message',f);w.location.href=R+'/receive'};
-if(/(^|\.)gemini\.google\.com$/.test(H))pop();else{let done=0;const v=e=>{if(!done&&/form-action/.test(e.violatedDirective||e.effectiveDirective)){done=1;pop()}};addEventListener('securitypolicyviolation',v);
+if(/(^|\.)gemini\.google\.com$/.test(H))pop();else{let done=0;const v=e=>{if(!done&&e.disposition!=='report'&&/form-action/.test(e.violatedDirective||e.effectiveDirective)){done=1;pop()}};addEventListener('securitypolicyviolation',v);
 const F=E('form','display:none');F.method='POST';F.action=R+'/api/ingest-form';F.target=N;F.acceptCharset='utf-8';const t=E('textarea');t.name='d';t.value=JSON.stringify(d);F.append(t);document.documentElement.append(F);F.submit();F.remove();setTimeout(()=>removeEventListener('securitypolicyviolation',v),5000)}
 st.textContent='✓ Opened in a new tab';setTimeout(close,1800)}})()`;
 function bookmarkletSource(relayOrigin) {
@@ -3952,13 +3987,13 @@ function homePage(h) {
 <tr><td>Opens in a <i>different</i> AI</td><td class="p">By hand</td><td class="n">No</td><td class="us y">One click</td></tr>
 <tr><td>Tells you what didn't make it</td><td class="n">No</td><td class="n">No</td><td class="us y">Always</td></tr>
 </tbody></table></div>
-${d ? `<p class="proof">Measured on a real ChatGPT chat (<a href="/demo">open it</a>): the share link carried <b>0 of ${d.lostToolOutputs}</b> tool outputs and only dead file links. Baton recovered <b>${filesRecovered} files</b> and listed the ${filesLost} it couldn't.</p>` : ""}
+${d ? `<p class="proof">Measured in October 2026 on a real ChatGPT chat (<a href="/demo">open it</a>): the share link carried <b>0 of ${d.lostToolOutputs}</b> tool outputs and only dead file links. Baton recovered <b>${filesRecovered} files</b> and listed the ${filesLost} it couldn't.</p>` : ""}
 </div></section>
 
 <section><div class="wrap">
 <div class="sec-h"><div class="eyebrow">Where it works</div><h2 style="margin-top:12px">The big three, and almost any chat page.</h2></div>
 <div class="where">
-<div class="card"><h3><i style="background:#10A37F"></i>ChatGPT</h3><ul><li>Full conversation, including tool outputs and code</li><li>Shared chats, with the files rebuilt</li></ul></div>
+<div class="card"><h3><i style="background:#10A37F"></i>ChatGPT</h3><ul><li>Full conversation, including tool outputs and code</li><li>Shared chats: every message (ChatGPT leaves code and files out of links)</li></ul></div>
 <div class="card"><h3><i style="background:#D97757"></i>Claude</h3><ul><li>Full conversation, including artifacts and tool steps</li><li>Projects and long chats</li></ul></div>
 <div class="card"><h3><i style="background:#4F7DF3"></i>Gemini</h3><ul><li>Every visible message and code block</li><li>Signed in or not</li></ul></div>
 </div>
@@ -4307,7 +4342,7 @@ function createRelayHandler(o) {
           const shareUrl = `https://chatgpt.com/share/${id}`;
           const up = await fetch(shareUrl, { headers: { "user-agent": BROWSER_UA, accept: "text/html", "accept-language": "en-US,en;q=0.9" }, redirect: "follow" });
           const html = await up.text();
-          if (!up.ok || !html.includes("streamController.enqueue")) {
+          if (!up.ok || !isChatGPTShareHtml(html)) {
             log(`share fetch ${id.slice(0, 8)}\u2026 \u2192 ${up.status}`);
             return htmlError(502, "ChatGPT blocked the server", `ChatGPT answered HTTP ${up.status} when Baton's server asked for this share link. It blocks servers, not people: open the link yourself and click the Baton bookmark, or select all, copy, and paste it on the Baton home page.`);
           }

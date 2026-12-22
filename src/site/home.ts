@@ -191,13 +191,13 @@ export function homePage(h: HomeInput): string {
 <tr><td>Opens in a <i>different</i> AI</td><td class="p">By hand</td><td class="n">No</td><td class="us y">One click</td></tr>
 <tr><td>Tells you what didn't make it</td><td class="n">No</td><td class="n">No</td><td class="us y">Always</td></tr>
 </tbody></table></div>
-${d ? `<p class="proof">Measured on a real ChatGPT chat (<a href="/demo">open it</a>): the share link carried <b>0 of ${d.lostToolOutputs}</b> tool outputs and only dead file links. Baton recovered <b>${filesRecovered} files</b> and listed the ${filesLost} it couldn't.</p>` : ''}
+${d ? `<p class="proof">Measured in October 2026 on a real ChatGPT chat (<a href="/demo">open it</a>): the share link carried <b>0 of ${d.lostToolOutputs}</b> tool outputs and only dead file links. Baton recovered <b>${filesRecovered} files</b> and listed the ${filesLost} it couldn't.</p>` : ''}
 </div></section>
 
 <section><div class="wrap">
 <div class="sec-h"><div class="eyebrow">Where it works</div><h2 style="margin-top:12px">The big three, and almost any chat page.</h2></div>
 <div class="where">
-<div class="card"><h3><i style="background:#10A37F"></i>ChatGPT</h3><ul><li>Full conversation, including tool outputs and code</li><li>Shared chats, with the files rebuilt</li></ul></div>
+<div class="card"><h3><i style="background:#10A37F"></i>ChatGPT</h3><ul><li>Full conversation, including tool outputs and code</li><li>Shared chats: every message (ChatGPT leaves code and files out of links)</li></ul></div>
 <div class="card"><h3><i style="background:#D97757"></i>Claude</h3><ul><li>Full conversation, including artifacts and tool steps</li><li>Projects and long chats</li></ul></div>
 <div class="card"><h3><i style="background:#4F7DF3"></i>Gemini</h3><ul><li>Every visible message and code block</li><li>Signed in or not</li></ul></div>
 </div>

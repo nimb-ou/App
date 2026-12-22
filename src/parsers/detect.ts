@@ -2,7 +2,7 @@
 
 import type { ParsedConversation, SourceKind } from '../core/schema.ts';
 import { isRecord } from '../core/util.ts';
-import { parseChatGPTExport, parseChatGPTShareHtml, parseChatGPTTurboStream } from './chatgpt.ts';
+import { isChatGPTShareHtml, parseChatGPTExport, parseChatGPTShareHtml, parseChatGPTTurboStream } from './chatgpt.ts';
 import { parseClaudeCodeJsonl, parseClaudeExport } from './claude.ts';
 import { looksLikeMessages, parseMessagesLog } from './generic.ts';
 
@@ -15,7 +15,7 @@ export function detectFormat(text: string, filename = ''): DetectResult {
   const t = text.trimStart();
   const name = filename.toLowerCase();
   if (t.startsWith('<') || name.endsWith('.html') || name.endsWith('.htm')) {
-    if (t.includes('streamController.enqueue')) return { kind: 'chatgpt-share', reason: 'HTML with React Router stream (ChatGPT share page)' };
+    if (isChatGPTShareHtml(t)) return { kind: 'chatgpt-share', reason: 'HTML with ChatGPT share-page conversation data' };
     return { kind: 'unknown', reason: 'HTML without a recognised conversation payload' };
   }
   if (name.endsWith('.jsonl') || isJsonl(t)) {
