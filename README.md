@@ -1,5 +1,24 @@
 # Baton
 
+## Handoff skill for coding agents (new)
+
+Switch from Codex to Claude Code, or start a fresh session, without re-explaining and without inheriting a false "all tests pass".
+
+```bash
+npx skills add nimb-ou/App --skill handoff
+```
+
+- **"Hand this off"** writes a short brief: what you asked, the limits you set, what changed, and how each test really ended.
+- **"Pick up what Codex was doing"** works even if that agent hit its limit and left no notes. The skill reads its session log.
+- **Facts and claims stay apart.** The brief is built from the log and git by a script. The previous agent's own words are marked as unchecked,
+  and it warns when they contradict the log.
+- **Nothing leaves your machine.** No network access, no dependencies, 40 KB. Briefs stay out of git, with keys and emails redacted.
+
+Reads Claude Code and Codex logs. Any agent can read the brief it writes. Cursor and Gemini CLI logs are not supported yet.
+How it was built and tested: [journal 12](docs/journal/2026-12-22-12-handoff-skill.md).
+
+## Baton for chat apps
+
 **Carry AI work between assistants, from the inside.**
 
 Share links and exports only carry what a vendor chooses to publish. A ChatGPT share link silently drops every tool output and every

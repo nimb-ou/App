@@ -1,7 +1,7 @@
 {
   "name": "baton",
   "version": "0.4.0",
-  "description": "Carry AI work between assistants from the inside: checkpoint/pickup tools for any AI (MCP), auto-snapshots before compaction (hooks), import of ChatGPT/Claude conversations as audited bundles, and sinks to Jira/Salesforce/Zendesk/Slack.",
+  "description": "Hand coding work between Claude Code and Codex from the real session log, and carry AI work between assistants: checkpoint/pickup tools for any AI (MCP), auto-snapshots before compaction (hooks), import of ChatGPT/Claude conversations as audited bundles, and sinks to Jira/Salesforce/Zendesk/Slack.",
   "author": {
     "name": "nimb-ou"
   },
