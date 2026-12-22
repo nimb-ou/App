@@ -12,6 +12,11 @@ The browser extension and local agents do **not** need this.
 Sign in with Cloudflare (free account). The button forks the repo, creates the `BATON_KV` storage namespace from
 `wrangler.jsonc`, and deploys `worker/index.ts`. You get a URL like `https://baton-relay.<you>.workers.dev`.
 
+**Update an existing deployment from GitHub (no token to store):** in the Cloudflare dashboard, open **Workers & Pages** →
+your Worker → **Settings** → **Builds** → **Connect**, choose the repo and the `main` branch, and keep the deploy command
+`npx wrangler deploy`. From then on every push to `main` goes live. The Worker's name must match `name` in `wrangler.jsonc`.
+The existing storage and secrets are kept: Wrangler reuses the Worker's current `BATON_KV` when the config gives no id.
+
 **Or one command** (with `CLOUDFLARE_API_TOKEN` set, created from the "Edit Cloudflare Workers" template):
 
 ```bash
