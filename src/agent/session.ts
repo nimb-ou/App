@@ -347,9 +347,13 @@ export function findSessions(dirs: string[], only?: AgentName): SessionRef[] {
   return out.sort((a, b) => b.mtime - a.mtime);
 }
 
-/** The session this script is running inside, when the agent says so in the environment. */
-export function currentSessionId(): { agent: AgentName; id: string } | undefined {
-  if (process.env.CODEX_THREAD_ID) return { agent: 'codex', id: process.env.CODEX_THREAD_ID };
-  if (process.env.CLAUDECODE && process.env.CLAUDE_CODE_SESSION_ID) return { agent: 'claude', id: process.env.CLAUDE_CODE_SESSION_ID };
-  return undefined;
+/**
+ * The session this script is running inside, if any. Agents name it in the environment, except Gemini CLI, which only says
+ * it is running. One agent can start another and pass its variables on, so several can match: the one being written to is it.
+ */
+export function currentSession(all: SessionRef[], env: NodeJS.ProcessEnv = process.env): SessionRef | undefined {
+  const named = [env.CODEX_THREAD_ID, env.CLAUDECODE && env.CLAUDE_CODE_SESSION_ID];
+  const mine = all.filter((s) => named.includes(s.id));
+  const gemini = env.GEMINI_CLI ? all.find((s) => s.agent === 'gemini') : undefined;
+  return [...mine, ...(gemini ? [gemini] : [])].sort((a, b) => b.mtime - a.mtime)[0];
 }

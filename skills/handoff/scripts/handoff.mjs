@@ -475,10 +475,11 @@ function findSessions(dirs, only) {
   }
   return out.sort((a, b) => b.mtime - a.mtime);
 }
-function currentSessionId() {
-  if (process.env.CODEX_THREAD_ID) return { agent: "codex", id: process.env.CODEX_THREAD_ID };
-  if (process.env.CLAUDECODE && process.env.CLAUDE_CODE_SESSION_ID) return { agent: "claude", id: process.env.CLAUDE_CODE_SESSION_ID };
-  return void 0;
+function currentSession(all, env = process.env) {
+  const named = [env.CODEX_THREAD_ID, env.CLAUDECODE && env.CLAUDE_CODE_SESSION_ID];
+  const mine = all.filter((s) => named.includes(s.id));
+  const gemini = env.GEMINI_CLI ? all.find((s) => s.agent === "gemini") : void 0;
+  return [...mine, ...gemini ? [gemini] : []].sort((a, b) => b.mtime - a.mtime)[0];
 }
 
 // src/agent/brief.ts
@@ -667,9 +668,6 @@ var ago = (t) => {
   const m = Math.max(0, Math.round((Date.now() - t) / 6e4));
   return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 };
-function thisSession(all) {
-  return currentSessionId() ?? (process.env.GEMINI_CLI ? all.find((s) => s.agent === "gemini") : void 0);
-}
 function pick(a, cwd, mode) {
   if (a.session && existsSync2(a.session)) {
     const path = resolve2(a.session);
@@ -682,7 +680,7 @@ function pick(a, cwd, mode) {
     if (!hit) throw new Error(`No session starting with ${a.session} for this project. Try: handoff.mjs list`);
     return hit;
   }
-  const me = thisSession(all);
+  const me = currentSession(all);
   if (mode === "write") {
     const mine = me && all.find((s) => s.id === me.id);
     if (mine) return mine;
@@ -722,7 +720,7 @@ function run(argv) {
     if (a.cmd === "pickup" && !a.session) {
       const newest = briefs(root)[0];
       const found = findSessions(projectDirs(cwd), a.from);
-      const refs = found.filter((s2) => s2.id !== thisSession(found)?.id);
+      const refs = found.filter((s2) => s2.id !== currentSession(found)?.id);
       if (newest) {
         const text = readFileSync3(newest.path, "utf8");
         const snap = readSnapshot(text);
@@ -740,7 +738,7 @@ ${d.lines.map((l) => `- ${l}`).join("\n")}`);
     }
     const ref = pick(a, cwd, a.cmd);
     const s = parseSession(ref);
-    if (ref.id && ref.id === thisSession([ref])?.id) while (s.commands.length && s.commands.at(-1).exit === void 0) s.commands.pop();
+    if (ref.id && ref.id === currentSession([ref])?.id) while (s.commands.length && s.commands.at(-1).exit === void 0) s.commands.pop();
     if (!s.prompts.length && !s.commands.length && !s.lastReply) throw new Error(`${ref.path} has no conversation in it.`);
     const b = buildBrief(s, { cwd, notes: a.cmd === "write" ? readNotes() : "", redact: a.redact });
     if (a.stdout) {
@@ -775,7 +773,7 @@ ${d.lines.map((l) => `- ${l}`).join("\n")}`);
   }
   if (a.cmd === "list") {
     const refs = findSessions(projectDirs(cwd), a.from).slice(0, 12);
-    const me = thisSession(refs)?.id;
+    const me = currentSession(refs)?.id;
     console.log(refs.length ? "Sessions" : "No Claude Code, Codex or Gemini CLI sessions found for this folder.");
     for (const r of refs) console.log(`  ${AGENT_LABEL[r.agent].padEnd(11)} ${r.id.slice(0, 13).padEnd(14)} ${ago(r.mtime)}${r.id === me ? "  (this one)" : ""}`);
     const bs = briefs(root);

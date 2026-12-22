@@ -6,7 +6,7 @@ import { slugify } from '../core/util.ts';
 import { buildBrief } from './brief.ts';
 import { drift, readSnapshot } from './drift.ts';
 import { git } from './repo.ts';
-import { AGENT_LABEL, currentSessionId, findSessions, isAgent, parseSession, sniffAgent, type AgentName, type SessionRef } from './session.ts';
+import { AGENT_LABEL, currentSession, findSessions, isAgent, parseSession, sniffAgent, type AgentName, type SessionRef } from './session.ts';
 
 const HELP = `handoff: pass coding work between agents, from the real session log
 
@@ -59,11 +59,6 @@ const ago = (t: number): string => {
   return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 };
 
-/** Gemini CLI says it is running but not which session, so its newest one here is taken as the current one. */
-function thisSession(all: SessionRef[]): { id: string } | undefined {
-  return currentSessionId() ?? (process.env.GEMINI_CLI ? all.find((s) => s.agent === 'gemini') : undefined);
-}
-
 function pick(a: Args, cwd: string, mode: 'write' | 'pickup'): SessionRef {
   if (a.session && existsSync(a.session)) {
     const path = resolve(a.session);
@@ -76,7 +71,7 @@ function pick(a: Args, cwd: string, mode: 'write' | 'pickup'): SessionRef {
     if (!hit) throw new Error(`No session starting with ${a.session} for this project. Try: handoff.mjs list`);
     return hit;
   }
-  const me = thisSession(all);
+  const me = currentSession(all);
   if (mode === 'write') {
     const mine = me && all.find((s) => s.id === me.id);
     if (mine) return mine;
@@ -126,7 +121,7 @@ function run(argv: string[]): number {
       // A brief someone wrote on purpose beats one rebuilt from the log, unless the log has moved on since.
       const newest = briefs(root)[0];
       const found = findSessions(projectDirs(cwd), a.from);
-      const refs = found.filter((s) => s.id !== thisSession(found)?.id);
+      const refs = found.filter((s) => s.id !== currentSession(found)?.id);
       if (newest) {
         const text = readFileSync(newest.path, 'utf8');
         const snap = readSnapshot(text);
@@ -143,7 +138,7 @@ function run(argv: string[]): number {
     const ref = pick(a, cwd, a.cmd);
     const s = parseSession(ref);
     // While writing about itself, the command that is running now has no result yet. That is not news.
-    if (ref.id && ref.id === thisSession([ref])?.id) while (s.commands.length && s.commands.at(-1)!.exit === undefined) s.commands.pop();
+    if (ref.id && ref.id === currentSession([ref])?.id) while (s.commands.length && s.commands.at(-1)!.exit === undefined) s.commands.pop();
     if (!s.prompts.length && !s.commands.length && !s.lastReply) throw new Error(`${ref.path} has no conversation in it.`);
     const b = buildBrief(s, { cwd, notes: a.cmd === 'write' ? readNotes() : '', redact: a.redact });
     if (a.stdout) {
@@ -172,7 +167,7 @@ function run(argv: string[]): number {
   }
   if (a.cmd === 'list') {
     const refs = findSessions(projectDirs(cwd), a.from).slice(0, 12);
-    const me = thisSession(refs)?.id;
+    const me = currentSession(refs)?.id;
     console.log(refs.length ? 'Sessions' : 'No Claude Code, Codex or Gemini CLI sessions found for this folder.');
     for (const r of refs) console.log(`  ${AGENT_LABEL[r.agent].padEnd(11)} ${r.id.slice(0, 13).padEnd(14)} ${ago(r.mtime)}${r.id === me ? '  (this one)' : ''}`);
     const bs = briefs(root);

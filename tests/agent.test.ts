@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildBrief, userRules } from '../src/agent/brief.ts';
 import { findChecks, splitShell } from '../src/agent/checks.ts';
 import { drift, readSnapshot } from '../src/agent/drift.ts';
-import { parseClaudeSession, parseCodexSession, parseGeminiSession, sniffAgent, type CommandRun } from '../src/agent/session.ts';
+import { currentSession, parseClaudeSession, parseCodexSession, parseGeminiSession, sniffAgent, type CommandRun } from '../src/agent/session.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CODEX = join(ROOT, 'fixtures/agents/codex-0.179-false-pass.jsonl');
@@ -111,6 +111,13 @@ describe('reading logs', () => {
     assert.deepEqual(s.edits.map((e) => e.path), [join(dir, 'a.mjs')]);
     assert.equal(s.commands[0].exit, 1);
     assert.equal(s.lastReply, 'Done.');
+  });
+  it('knows its own session, also when one agent was started by another', () => {
+    const ref = (agent: 'claude' | 'codex' | 'gemini', id: string, mtime: number) => ({ agent, id, path: '', mtime });
+    const all = [ref('gemini', 'g2', 9), ref('claude', 'c1', 5), ref('gemini', 'g1', 3)];
+    assert.equal(currentSession(all, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'c1', GEMINI_CLI: '1' })?.id, 'g2');
+    assert.equal(currentSession(all, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'c1' })?.id, 'c1');
+    assert.equal(currentSession(all, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'elsewhere' }), undefined);
   });
   it('finds the limits a user set without inventing them', () => {
     assert.deepEqual(userRules([{ text: "Add login. Don't touch the billing code.\nThere must be a lot of ideas here. I don't know why it fails. Should we never cache?" }]), ["Don't touch the billing code."]);
