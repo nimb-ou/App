@@ -188,3 +188,19 @@ describe('pasted chat text (real select-all copies)', async () => {
     assert.equal(one.loss?.[0].category, 'unlabelled-paste');
   });
 });
+
+describe('ChatGPT share page, December 2026 format (real page, session data removed)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../fixtures/chatgpt-share-2026-12.html', import.meta.url), 'utf8');
+  it('reads every message and says that code and files are no longer in the link', () => {
+    assert.equal(detectFormat(page, 'share.html').kind, 'chatgpt-share');
+    const [p] = parseAny(page, 'share.html', 'https://chatgpt.com/share/6acbc222-2500-83ee-b38c-dcfe2b46e388');
+    const msgs = p.events.filter((e) => e.kind === 'message');
+    assert.equal(p.title, 'Cricket Stumping Simulation');
+    assert.equal(msgs.filter((e) => e.role === 'user').length, 8);
+    assert.equal(msgs.filter((e) => e.role === 'assistant').length, 8);
+    assert.match(msgs[0].text, /^Model and plan full research paper level/);
+    assert.equal(p.loss?.find((l) => l.category === 'tool-steps')?.severity, 'high');
+    assert.ok(buildBundle(p, NOW).bundle.stats.artifacts.lost > 0, 'dead sandbox: links are listed as lost');
+  });
+});

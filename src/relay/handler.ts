@@ -27,7 +27,7 @@ import { ICON512_PNG_B64, ICON_PNG_B64, OG_PNG_B64 } from '../site/assets.gen.ts
 import { base64ToBytes } from '../core/util.ts';
 import type { RelayRecord } from './checkpoint.ts';
 import { buildBundle } from '../core/build.ts';
-import { parseChatGPTShareHtml } from '../parsers/chatgpt.ts';
+import { isChatGPTShareHtml, parseChatGPTShareHtml } from '../parsers/chatgpt.ts';
 import { renderBundleFiles } from '../render/files.ts';
 import type { FileMap } from '../core/zip.ts';
 
@@ -242,7 +242,7 @@ export function createRelayHandler(o: RelayHandlerOptions): (req: Request) => Pr
           const shareUrl = `https://chatgpt.com/share/${id}`;
           const up = await fetch(shareUrl, { headers: { 'user-agent': BROWSER_UA, accept: 'text/html', 'accept-language': 'en-US,en;q=0.9' }, redirect: 'follow' });
           const html = await up.text();
-          if (!up.ok || !html.includes('streamController.enqueue')) {
+          if (!up.ok || !isChatGPTShareHtml(html)) {
             log(`share fetch ${id.slice(0, 8)}… → ${up.status}`);
             return htmlError(502, 'ChatGPT blocked the server', `ChatGPT answered HTTP ${up.status} when Baton's server asked for this share link. It blocks servers, not people: open the link yourself and click the Baton bookmark, or select all, copy, and paste it on the Baton home page.`);
           }

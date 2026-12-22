@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { gunzipSync, inflateRawSync } from 'node:zlib';
 import { unzipSync, zip, type FileMap } from '../core/zip.ts';
 import { pickExportMember } from '../pipeline.ts';
+import { isChatGPTShareHtml } from '../parsers/chatgpt.ts';
 
 export interface LoadedInput {
   text: string;
@@ -36,7 +37,7 @@ export async function fetchShare(url: string, timeoutMs = 30000): Promise<Loaded
     const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html' }, signal: ctrl.signal, redirect: 'follow' });
     if (!res.ok) throw new Error(`Fetching share link failed: HTTP ${res.status}. The link may be private, deleted, or rate-limited. Try saving the page (Ctrl/Cmd+S) and passing the .html file.`);
     const text = await res.text();
-    if (!text.includes('streamController.enqueue')) {
+    if (!isChatGPTShareHtml(text)) {
       throw new Error('The page did not contain conversation data (possibly a login or bot-check page). Save the page from your browser and pass the .html file instead.');
     }
     return { text, filename: 'share.html', url };

@@ -158,7 +158,7 @@ export const claude: Adapter = {
 function textOf(el: Element, prefer?: string): string {
   const inner = prefer ? el.querySelector(prefer) : null;
   const clone = (inner ?? el).cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('button, svg, [aria-hidden="true"], .sr-only, .cdk-visually-hidden, .visually-hidden').forEach((n) => n.remove());
+  clone.querySelectorAll('button, svg, [aria-hidden="true"]:not(.query-text-line), .sr-only, .cdk-visually-hidden, .visually-hidden').forEach((n) => n.remove());
   clone.querySelectorAll('pre').forEach((pre) => {
     const code = pre.textContent ?? '';
     pre.replaceWith(Object.assign(el.ownerDocument.createElement('div'), { textContent: `\n\`\`\`\n${code.replace(/\n$/, '')}\n\`\`\`\n` }));
@@ -222,7 +222,7 @@ export const dom: Adapter = {
 };
 
 // Rendered-page selectors (fallbacks when a site's data API changes). Kept together so they are easy to update.
-const CHATGPT_DOM: DomSpec = { user: '[data-message-author-role="user"]', assistant: '[data-message-author-role="assistant"]' };
+const CHATGPT_DOM: DomSpec = { user: '[data-message-author-role="user"], [data-message-role="user"]', assistant: '[data-message-author-role="assistant"], [data-message-role="assistant"]' };
 const CLAUDE_DOM: DomSpec = { user: '[data-testid="user-message"]', assistant: '.font-claude-response, .font-claude-message' };
 
 /** API capture first; if the site's internal API fails (changed, blocked), capture the rendered page instead. */

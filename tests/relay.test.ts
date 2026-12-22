@@ -178,7 +178,7 @@ describe('Baton Link share-URL parsing', () => {
 describe('Bookmarklet capture (form POST and JSON ingest)', () => {
   const base = 'https://relay.example';
   const make = () => createRelayHandler({ store: new AsyncRelayStore(new MemoryKV(), { ttlDays: 1 }), publicUrl: base });
-  const capture = { v: 2, url: 'https://gemini.google.com/app/abc', title: 'Stumping sim - Google Gemini', messages: [{ role: 'user', content: 'Build a stumping simulator' }, { role: 'assistant', content: 'Here is the plan:\n\n1. Physics' }] };
+  const capture = { v: 3, url: 'https://gemini.google.com/app/abc', title: 'Stumping sim - Google Gemini', messages: [{ role: 'user', content: 'Build a stumping simulator' }, { role: 'assistant', content: 'Here is the plan:\n\n1. Physics' }] };
 
   it('the bookmarklet is valid JavaScript and only talks to this relay', async () => {
     const { bookmarkletSource } = await import('../src/relay/ingest.ts');
@@ -189,6 +189,7 @@ describe('Bookmarklet capture (form POST and JSON ingest)', () => {
     const hosts = new Set([...code.matchAll(/https?:\/\/[a-z0-9.-]+/gi)].map((m) => m[0]).filter((h) => h !== 'http://www.w3.org')); // SVG namespace, not a request
     assert.deepEqual([...hosts], [base]);
     assert.match(code, /Nothing is sent until you choose/);
+    assert.match(code, /e\.disposition!=='report'/, 'report-only CSP notices must not trigger a second upload');
     assert.match(code, /cloneNode\(true\)/, 'reads clones, never edits the live page');
   });
 
@@ -225,7 +226,7 @@ describe('Bookmarklet capture (form POST and JSON ingest)', () => {
 describe('Baton site: one-click destinations, paste, delete, pages', () => {
   const base = 'https://relay.example';
   const make = () => createRelayHandler({ store: new AsyncRelayStore(new MemoryKV(), { ttlDays: 7 }), publicUrl: base });
-  const capture = { v: 2, url: 'https://gemini.google.com/app/abc', title: 'Trip plan - Google Gemini', messages: [{ role: 'user', content: 'Plan 3 days in Lisbon' }, { role: 'assistant', content: 'Day 1: Alfama' }] };
+  const capture = { v: 3, url: 'https://gemini.google.com/app/abc', title: 'Trip plan - Google Gemini', messages: [{ role: 'user', content: 'Plan 3 days in Lisbon' }, { role: 'assistant', content: 'Day 1: Alfama' }] };
   const form = (d: unknown) => new Request(`${base}/api/ingest-form`, { method: 'POST', body: new URLSearchParams({ d: JSON.stringify(d) }).toString() });
 
   it('choosing Claude or ChatGPT redirects straight into that AI with the prompt filled in', async () => {

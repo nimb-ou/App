@@ -36,7 +36,50 @@ export function findShareConversation(root: unknown): Rec {
   throw new Error('ChatGPT share: conversation data not found in page payload');
 }
 
+const WEB_DATA_RE = /<script[^>]*\bid="__WEB_MOBILE_DATA__"[^>]*>([\s\S]*?)<\/script>/;
+
+/** True for both generations of the share page: the React Router stream (to late 2026) and the JSON block that replaced it. */
+export function isChatGPTShareHtml(html: string): boolean {
+  return html.includes('streamController.enqueue') || WEB_DATA_RE.test(html);
+}
+
+/**
+ * The share page as of December 2026: messages only, in a JSON block. Tool calls, code cells and their outputs are no
+ * longer sent to the browser, so files cannot be rebuilt from a share link any more. The loss audit says so.
+ */
+function parseWebData(raw: string, url?: string): ParsedConversation {
+  const root = JSON.parse(raw) as unknown;
+  const conv = isRecord(root) && isRecord(root.conversation) ? root.conversation : undefined;
+  const messages = Array.isArray(conv?.messages) ? conv.messages.filter(isRecord) : [];
+  if (!messages.length) throw new Error('ChatGPT share: no messages found in the page data');
+  const events: DraftEvent[] = [];
+  let worked = 0;
+  for (const m of messages) {
+    const id = asString(m.id) || `m${events.length + 1}`;
+    const role = m.role === 'user' ? 'user' : 'assistant';
+    const summary = asString(m.reasoningSummary).trim();
+    if (summary) {
+      worked++;
+      events.push({ id: `${id}-r`, kind: 'reasoning', role: 'assistant', text: summary });
+    }
+    const text = asString(m.content).trim();
+    if (text) events.push({ id, kind: 'message', role, text });
+  }
+  const shared = isRecord(conv?.sharedSource) ? conv.sharedSource : {};
+  const loss: LossItem[] = [
+    { category: 'tool-steps', count: Math.max(1, worked), severity: 'high', detail: 'ChatGPT share pages no longer include tool calls, code or their outputs, so files made in the chat cannot be rebuilt from the link. Capture the original chat while signed in, or use a data export, to get them.' },
+  ];
+  return {
+    title: asString(conv?.title) || 'ChatGPT conversation',
+    source: { kind: 'chatgpt-share', tool: 'ChatGPT', url, conversationId: asString(shared.id) || undefined },
+    events,
+    loss,
+  };
+}
+
 export function parseChatGPTShareHtml(html: string, url?: string): ParsedConversation {
+  const web = html.match(WEB_DATA_RE)?.[1];
+  if (web && !html.includes('streamController.enqueue')) return parseWebData(web, url);
   const root = decodeFromHtml(html);
   const conv = findShareConversation(root);
   return parseChatGPTConversation(conv, { kind: 'chatgpt-share', url });
