@@ -216,7 +216,8 @@ var abs = (root, path) => path.startsWith("/") || /^[A-Za-z]:/.test(path) ? path
 import { existsSync, openSync, readdirSync, readFileSync as readFileSync2, readSync, closeSync, statSync as statSync2 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join as join2, resolve } from "node:path";
-var AGENT_LABEL = { claude: "Claude Code", codex: "Codex" };
+var AGENT_LABEL = { claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI" };
+var isAgent = (v) => typeof v === "string" && v in AGENT_LABEL;
 var str = (v) => typeof v === "string" ? v : "";
 var ms = (v) => Date.parse(str(v)) || 0;
 function* records(path) {
@@ -364,9 +365,57 @@ function parseCodexSession(path) {
   s.id ||= basename(path, ".jsonl");
   return s;
 }
-var parseSession = (ref) => ref.agent === "claude" ? parseClaudeSession(ref.path) : parseCodexSession(ref.path);
+function parseGeminiSession(path) {
+  const s = { agent: "gemini", id: basename(path, ".jsonl"), path, cwd: geminiRoot(path), startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: "" };
+  const messages = /* @__PURE__ */ new Map();
+  for (const r of records(path)) {
+    if (typeof r.sessionId === "string") {
+      s.id = r.sessionId;
+      s.startedAt ||= ms(r.startTime);
+    }
+    if (typeof r.id === "string" && typeof r.type === "string") messages.set(r.id, r);
+  }
+  for (const m of messages.values()) {
+    const time = ms(m.timestamp);
+    s.startedAt ||= time;
+    s.updatedAt = Math.max(s.updatedAt, time);
+    const text = textOf(m.content).trim();
+    if (m.type === "user" && text && !/^<(?:session_context|system-reminder|hook_context)\b/.test(text) && s.prompts.at(-1)?.text !== text) s.prompts.push({ text, time });
+    if (m.type !== "gemini") continue;
+    if (text) s.lastReply = text;
+    for (const c of Array.isArray(m.toolCalls) ? m.toolCalls.filter(isRecord) : []) {
+      const args = isRecord(c.args) ? c.args : {};
+      const at = ms(c.timestamp) || time;
+      if (c.name === "run_shell_command") {
+        const res = blocks(c.result).map((b) => isRecord(b.functionResponse) && isRecord(b.functionResponse.response) ? str(b.functionResponse.response.output) || str(b.functionResponse.response.error) : "").join("\n");
+        const code2 = res.match(/^Exit Code: (\d+)/m)?.[1];
+        const unknown = !/^(?:success|error)$/.test(str(c.status)) || /^(?:Signal|Background PIDs): (?!\(none\))/m.test(res);
+        const output = res.replace(/<\/?untrusted_context>\n?/g, "").replace(/^Output: /m, "").replace(/^(?:Exit Code|Process Group PGID): .*\n?/gm, "");
+        s.commands.push({ cmd: str(args.command), time: at, output, exit: code2 ? Number(code2) : unknown ? void 0 : c.status === "error" ? 1 : 0 });
+      } else if (/^(?:replace|write_file)$/.test(str(c.name)) && c.status === "success" && str(args.file_path)) {
+        const p = str(args.file_path);
+        s.edits.push({ path: isAbsolute(p) ? p : resolve(s.cwd || ".", p), time: at });
+      }
+    }
+  }
+  return s;
+}
+function geminiRoot(path) {
+  try {
+    return readFileSync2(join2(path, "../../.project_root"), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+var PARSERS = { claude: parseClaudeSession, codex: parseCodexSession, gemini: parseGeminiSession };
+var parseSession = (ref) => PARSERS[ref.agent](ref.path);
+function sniffAgent(path) {
+  const head = firstLine(path);
+  return /"type":\s*"session_meta"/.test(head) ? "codex" : /"projectHash"/.test(head) ? "gemini" : "claude";
+}
 var claudeHome = () => process.env.CLAUDE_CONFIG_DIR || join2(homedir(), ".claude");
 var codexHome = () => process.env.CODEX_HOME || join2(homedir(), ".codex");
+var geminiHome = () => join2(process.env.GEMINI_CLI_HOME || homedir(), ".gemini");
 function firstLine(path) {
   const fd = openSync(path, "r");
   try {
@@ -393,14 +442,27 @@ function jsonlUnder(dir, depth) {
 }
 function findSessions(dirs, only) {
   const out = [];
-  if (only !== "codex") {
+  if (!only || only === "claude") {
     for (const d of new Set(dirs)) {
       for (const path of jsonlUnder(join2(claudeHome(), "projects", d.replace(/[^A-Za-z0-9]/g, "-")), 0)) {
         out.push({ agent: "claude", id: basename(path, ".jsonl"), path, mtime: statSync2(path).mtimeMs });
       }
     }
   }
-  if (only !== "claude") {
+  if (!only || only === "gemini") {
+    const tmp = join2(geminiHome(), "tmp");
+    for (const project of existsSync(tmp) ? readdirSync(tmp) : []) {
+      for (const path of jsonlUnder(join2(tmp, project, "chats"), 0)) {
+        if (!dirs.includes(geminiRoot(path))) break;
+        try {
+          const meta = JSON.parse(firstLine(path));
+          if (!meta.kind || meta.kind === "main") out.push({ agent: "gemini", id: str(meta.sessionId), path, mtime: statSync2(path).mtimeMs });
+        } catch {
+        }
+      }
+    }
+  }
+  if (!only || only === "codex") {
     const files = jsonlUnder(join2(codexHome(), "sessions"), 3).map((path) => ({ path, mtime: statSync2(path).mtimeMs })).sort((a, b) => b.mtime - a.mtime).slice(0, 300);
     for (const { path, mtime: mtime2 } of files) {
       try {
@@ -413,10 +475,11 @@ function findSessions(dirs, only) {
   }
   return out.sort((a, b) => b.mtime - a.mtime);
 }
-function currentSessionId() {
-  if (process.env.CODEX_THREAD_ID) return { agent: "codex", id: process.env.CODEX_THREAD_ID };
-  if (process.env.CLAUDECODE && process.env.CLAUDE_CODE_SESSION_ID) return { agent: "claude", id: process.env.CLAUDE_CODE_SESSION_ID };
-  return void 0;
+function currentSession(all, env = process.env) {
+  const named = [env.CODEX_THREAD_ID, env.CLAUDECODE && env.CLAUDE_CODE_SESSION_ID];
+  const mine = all.filter((s) => named.includes(s.id));
+  const gemini = env.GEMINI_CLI ? all.find((s) => s.agent === "gemini") : void 0;
+  return [...mine, ...gemini ? [gemini] : []].sort((a, b) => b.mtime - a.mtime)[0];
 }
 
 // src/agent/brief.ts
@@ -576,7 +639,7 @@ var HELP = `handoff: pass coding work between agents, from the real session log
   handoff.mjs list                  Sessions and briefs found for this project
 
 Options
-  --from claude|codex     Only this agent's sessions
+  --from claude|codex|gemini  Only this agent's sessions
   --session <id|path>     This session (an id, the start of one, or a .jsonl file)
   --stdout                Print the brief instead of saving it
   --no-redact             Keep keys, emails and phone numbers as they are
@@ -587,7 +650,7 @@ function parseArgs(argv) {
     const v = argv[i];
     if (v === "--from") {
       const f = argv[++i];
-      if (f !== "claude" && f !== "codex") throw new Error("--from takes claude or codex");
+      if (!isAgent(f)) throw new Error("--from takes claude, codex or gemini");
       a.from = f;
     } else if (v === "--session") a.session = argv[++i];
     else if (v === "--stdout") a.stdout = true;
@@ -608,7 +671,7 @@ var ago = (t) => {
 function pick(a, cwd, mode) {
   if (a.session && existsSync2(a.session)) {
     const path = resolve2(a.session);
-    const agent = a.from ?? (/"type":"session_meta"/.test(readFileSync3(path, "utf8").slice(0, 4e3)) ? "codex" : "claude");
+    const agent = a.from ?? sniffAgent(path);
     return { agent, id: "", path, mtime: statSync3(path).mtimeMs };
   }
   const all = findSessions(projectDirs(cwd), a.from);
@@ -617,13 +680,13 @@ function pick(a, cwd, mode) {
     if (!hit) throw new Error(`No session starting with ${a.session} for this project. Try: handoff.mjs list`);
     return hit;
   }
-  const me = currentSessionId();
+  const me = currentSession(all);
   if (mode === "write") {
     const mine = me && all.find((s) => s.id === me.id);
     if (mine) return mine;
   }
   const rest = mode === "pickup" ? all.filter((s) => s.id !== me?.id) : all;
-  if (!rest.length) throw new Error(`No ${a.from ? AGENT_LABEL[a.from] : "Claude Code or Codex"} session found for ${cwd}${mode === "pickup" && all.length ? " other than this one" : ""}. Run this in the project folder, or pass --session <file.jsonl>.`);
+  if (!rest.length) throw new Error(`No ${a.from ? AGENT_LABEL[a.from] : "Claude Code, Codex or Gemini CLI"} session found for ${cwd}${mode === "pickup" && all.length ? " other than this one" : ""}. Run this in the project folder, or pass --session <file.jsonl>.`);
   return rest[0];
 }
 function briefs(root) {
@@ -656,7 +719,8 @@ function run(argv) {
   if (a.cmd === "write" || a.cmd === "pickup") {
     if (a.cmd === "pickup" && !a.session) {
       const newest = briefs(root)[0];
-      const refs = findSessions(projectDirs(cwd), a.from).filter((s2) => s2.id !== currentSessionId()?.id);
+      const found = findSessions(projectDirs(cwd), a.from);
+      const refs = found.filter((s2) => s2.id !== currentSession(found)?.id);
       if (newest) {
         const text = readFileSync3(newest.path, "utf8");
         const snap = readSnapshot(text);
@@ -674,7 +738,7 @@ ${d.lines.map((l) => `- ${l}`).join("\n")}`);
     }
     const ref = pick(a, cwd, a.cmd);
     const s = parseSession(ref);
-    if (ref.id && ref.id === currentSessionId()?.id) while (s.commands.length && s.commands.at(-1).exit === void 0) s.commands.pop();
+    if (ref.id && ref.id === currentSession([ref])?.id) while (s.commands.length && s.commands.at(-1).exit === void 0) s.commands.pop();
     if (!s.prompts.length && !s.commands.length && !s.lastReply) throw new Error(`${ref.path} has no conversation in it.`);
     const b = buildBrief(s, { cwd, notes: a.cmd === "write" ? readNotes() : "", redact: a.redact });
     if (a.stdout) {
@@ -708,9 +772,9 @@ ${d.lines.map((l) => `- ${l}`).join("\n")}`);
     return d.ok ? 0 : 1;
   }
   if (a.cmd === "list") {
-    const me = currentSessionId()?.id;
     const refs = findSessions(projectDirs(cwd), a.from).slice(0, 12);
-    console.log(refs.length ? "Sessions" : "No Claude Code or Codex sessions found for this folder.");
+    const me = currentSession(refs)?.id;
+    console.log(refs.length ? "Sessions" : "No Claude Code, Codex or Gemini CLI sessions found for this folder.");
     for (const r of refs) console.log(`  ${AGENT_LABEL[r.agent].padEnd(11)} ${r.id.slice(0, 13).padEnd(14)} ${ago(r.mtime)}${r.id === me ? "  (this one)" : ""}`);
     const bs = briefs(root);
     if (bs.length) console.log(`Briefs

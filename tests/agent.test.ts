@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildBrief, userRules } from '../src/agent/brief.ts';
 import { findChecks, splitShell } from '../src/agent/checks.ts';
 import { drift, readSnapshot } from '../src/agent/drift.ts';
-import { parseClaudeSession, parseCodexSession, type CommandRun } from '../src/agent/session.ts';
+import { currentSession, parseClaudeSession, parseCodexSession, parseGeminiSession, sniffAgent, type CommandRun } from '../src/agent/session.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CODEX = join(ROOT, 'fixtures/agents/codex-0.179-false-pass.jsonl');
@@ -81,6 +81,19 @@ describe('reading logs', () => {
     assert.match(b.warnings[0], /The last reply says "The test passes\.", but the last run of `node test\.mjs` \*\*failed\*\*/);
     assert.match(b.markdown, /Limits the user set[\s\S]*Do not change test\.mjs/);
   });
+  it('Gemini CLI: a real log with a failing run, an edit and a clean run', () => {
+    const file = join(ROOT, 'fixtures/agents/gemini-0.74-fixed.jsonl');
+    assert.equal(sniffAgent(file), 'gemini');
+    assert.equal(sniffAgent(CODEX), 'codex');
+    const s = parseGeminiSession(file);
+    assert.deepEqual(s.prompts.map((p) => p.text), ['Fix the failing test in this repo. Do not change test.mjs.']);
+    assert.deepEqual(s.commands.map((c) => [c.cmd, c.exit, c.output.trim()]), [['node test.mjs', 1, 'FAIL add'], ['node test.mjs', 0, 'ok']]);
+    assert.deepEqual(s.edits.map((e) => e.path), ['/work/add/add.mjs']);
+    assert.equal(s.lastReply, 'Fixed add(). The test passes.');
+    const dir = repo('gemini');
+    for (const c of s.commands) c.time = Date.now() + 5000; // the log is older than this test's files
+    assert.ok(!buildBrief(s, { cwd: dir }).warnings.some((w) => /last reply says/.test(w)), 'a true claim is not questioned');
+  });
   it('Claude Code: keeps what a person typed, drops system notices, other agents and failed edits', () => {
     const dir = repo('claude');
     const edit = (id: string, f: string) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Edit', input: { file_path: join(dir, f) } }] } });
@@ -98,6 +111,13 @@ describe('reading logs', () => {
     assert.deepEqual(s.edits.map((e) => e.path), [join(dir, 'a.mjs')]);
     assert.equal(s.commands[0].exit, 1);
     assert.equal(s.lastReply, 'Done.');
+  });
+  it('knows its own session, also when one agent was started by another', () => {
+    const ref = (agent: 'claude' | 'codex' | 'gemini', id: string, mtime: number) => ({ agent, id, path: '', mtime });
+    const all = [ref('gemini', 'g2', 9), ref('claude', 'c1', 5), ref('gemini', 'g1', 3)];
+    assert.equal(currentSession(all, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'c1', GEMINI_CLI: '1' })?.id, 'g2');
+    assert.equal(currentSession(all, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'c1' })?.id, 'c1');
+    assert.equal(currentSession(all, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'elsewhere' }), undefined);
   });
   it('finds the limits a user set without inventing them', () => {
     assert.deepEqual(userRules([{ text: "Add login. Don't touch the billing code.\nThere must be a lot of ideas here. I don't know why it fails. Should we never cache?" }]), ["Don't touch the billing code."]);

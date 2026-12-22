@@ -6,7 +6,7 @@ import { slugify } from '../core/util.ts';
 import { buildBrief } from './brief.ts';
 import { drift, readSnapshot } from './drift.ts';
 import { git } from './repo.ts';
-import { AGENT_LABEL, currentSessionId, findSessions, parseSession, type AgentName, type SessionRef } from './session.ts';
+import { AGENT_LABEL, currentSession, findSessions, isAgent, parseSession, sniffAgent, type AgentName, type SessionRef } from './session.ts';
 
 const HELP = `handoff: pass coding work between agents, from the real session log
 
@@ -16,7 +16,7 @@ const HELP = `handoff: pass coding work between agents, from the real session lo
   handoff.mjs list                  Sessions and briefs found for this project
 
 Options
-  --from claude|codex     Only this agent's sessions
+  --from claude|codex|gemini  Only this agent's sessions
   --session <id|path>     This session (an id, the start of one, or a .jsonl file)
   --stdout                Print the brief instead of saving it
   --no-redact             Keep keys, emails and phone numbers as they are
@@ -37,7 +37,7 @@ function parseArgs(argv: string[]): Args {
     const v = argv[i];
     if (v === '--from') {
       const f = argv[++i];
-      if (f !== 'claude' && f !== 'codex') throw new Error('--from takes claude or codex');
+      if (!isAgent(f)) throw new Error('--from takes claude, codex or gemini');
       a.from = f;
     } else if (v === '--session') a.session = argv[++i];
     else if (v === '--stdout') a.stdout = true;
@@ -62,7 +62,7 @@ const ago = (t: number): string => {
 function pick(a: Args, cwd: string, mode: 'write' | 'pickup'): SessionRef {
   if (a.session && existsSync(a.session)) {
     const path = resolve(a.session);
-    const agent: AgentName = a.from ?? (/"type":"session_meta"/.test(readFileSync(path, 'utf8').slice(0, 4000)) ? 'codex' : 'claude');
+    const agent: AgentName = a.from ?? sniffAgent(path);
     return { agent, id: '', path, mtime: statSync(path).mtimeMs };
   }
   const all = findSessions(projectDirs(cwd), a.from);
@@ -71,13 +71,13 @@ function pick(a: Args, cwd: string, mode: 'write' | 'pickup'): SessionRef {
     if (!hit) throw new Error(`No session starting with ${a.session} for this project. Try: handoff.mjs list`);
     return hit;
   }
-  const me = currentSessionId();
+  const me = currentSession(all);
   if (mode === 'write') {
     const mine = me && all.find((s) => s.id === me.id);
     if (mine) return mine;
   }
   const rest = mode === 'pickup' ? all.filter((s) => s.id !== me?.id) : all;
-  if (!rest.length) throw new Error(`No ${a.from ? AGENT_LABEL[a.from] : 'Claude Code or Codex'} session found for ${cwd}${mode === 'pickup' && all.length ? ' other than this one' : ''}. Run this in the project folder, or pass --session <file.jsonl>.`);
+  if (!rest.length) throw new Error(`No ${a.from ? AGENT_LABEL[a.from] : 'Claude Code, Codex or Gemini CLI'} session found for ${cwd}${mode === 'pickup' && all.length ? ' other than this one' : ''}. Run this in the project folder, or pass --session <file.jsonl>.`);
   return rest[0];
 }
 
@@ -120,7 +120,8 @@ function run(argv: string[]): number {
     if (a.cmd === 'pickup' && !a.session) {
       // A brief someone wrote on purpose beats one rebuilt from the log, unless the log has moved on since.
       const newest = briefs(root)[0];
-      const refs = findSessions(projectDirs(cwd), a.from).filter((s) => s.id !== currentSessionId()?.id);
+      const found = findSessions(projectDirs(cwd), a.from);
+      const refs = found.filter((s) => s.id !== currentSession(found)?.id);
       if (newest) {
         const text = readFileSync(newest.path, 'utf8');
         const snap = readSnapshot(text);
@@ -137,7 +138,7 @@ function run(argv: string[]): number {
     const ref = pick(a, cwd, a.cmd);
     const s = parseSession(ref);
     // While writing about itself, the command that is running now has no result yet. That is not news.
-    if (ref.id && ref.id === currentSessionId()?.id) while (s.commands.length && s.commands.at(-1)!.exit === undefined) s.commands.pop();
+    if (ref.id && ref.id === currentSession([ref])?.id) while (s.commands.length && s.commands.at(-1)!.exit === undefined) s.commands.pop();
     if (!s.prompts.length && !s.commands.length && !s.lastReply) throw new Error(`${ref.path} has no conversation in it.`);
     const b = buildBrief(s, { cwd, notes: a.cmd === 'write' ? readNotes() : '', redact: a.redact });
     if (a.stdout) {
@@ -165,9 +166,9 @@ function run(argv: string[]): number {
     return d.ok ? 0 : 1;
   }
   if (a.cmd === 'list') {
-    const me = currentSessionId()?.id;
     const refs = findSessions(projectDirs(cwd), a.from).slice(0, 12);
-    console.log(refs.length ? 'Sessions' : 'No Claude Code or Codex sessions found for this folder.');
+    const me = currentSession(refs)?.id;
+    console.log(refs.length ? 'Sessions' : 'No Claude Code, Codex or Gemini CLI sessions found for this folder.');
     for (const r of refs) console.log(`  ${AGENT_LABEL[r.agent].padEnd(11)} ${r.id.slice(0, 13).padEnd(14)} ${ago(r.mtime)}${r.id === me ? '  (this one)' : ''}`);
     const bs = briefs(root);
     if (bs.length) console.log(`Briefs\n${bs.slice(0, 8).map((b) => `  ${b.path}  ${ago(b.mtime)}`).join('\n')}`);

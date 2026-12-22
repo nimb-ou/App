@@ -1,0 +1,29 @@
+name: Real sites
+# Opens the real ChatGPT and Gemini pages once a day and checks that the bookmark still captures them.
+# A failure means one of the sites changed. A bot check is reported as a warning, not a failure.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths: ['src/relay/**', 'src/parsers/**', 'scripts/canary.mjs', '.github/workflows/canary.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        site: [chatgpt, gemini]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm install -g playwright@1.56.1 && npx -y playwright@1.56.1 install --with-deps chromium
+      - name: Check ${{ matrix.site }}
+        run: node scripts/canary.mjs ${{ matrix.site }} || { code=$?; [ "$code" = 78 ]; }

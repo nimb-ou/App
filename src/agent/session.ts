@@ -2,14 +2,16 @@
 // it ended, which files were edited, and the last reply. Formats checked against real logs (docs/journal/12):
 //   Claude Code  ~/.claude/projects/<cwd with - for non-alphanumerics>/<session>.jsonl
 //   Codex CLI    ~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<session>.jsonl
+//   Gemini CLI   ~/.gemini/tmp/<project>/chats/session-<time>-<id>.jsonl, with the folder in <project>/.project_root
 
 import { existsSync, openSync, readdirSync, readFileSync, readSync, closeSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { isRecord } from '../core/util.ts';
 
-export type AgentName = 'claude' | 'codex';
-export const AGENT_LABEL: Record<AgentName, string> = { claude: 'Claude Code', codex: 'Codex' };
+export type AgentName = 'claude' | 'codex' | 'gemini';
+export const AGENT_LABEL: Record<AgentName, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' };
+export const isAgent = (v: unknown): v is AgentName => typeof v === 'string' && v in AGENT_LABEL;
 
 export interface CommandRun {
   cmd: string;
@@ -211,12 +213,71 @@ export function parseCodexSession(path: string): AgentSession {
   return s;
 }
 
-export const parseSession = (ref: { agent: AgentName; path: string }): AgentSession => (ref.agent === 'claude' ? parseClaudeSession(ref.path) : parseCodexSession(ref.path));
+// ── Gemini CLI ──
+
+export function parseGeminiSession(path: string): AgentSession {
+  const s: AgentSession = { agent: 'gemini', id: basename(path, '.jsonl'), path, cwd: geminiRoot(path), startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: '' };
+  // A message is written again under the same id each time it changes; the last version counts.
+  const messages = new Map<string, Rec>();
+  for (const r of records(path)) {
+    if (typeof r.sessionId === 'string') {
+      s.id = r.sessionId;
+      s.startedAt ||= ms(r.startTime);
+    }
+    if (typeof r.id === 'string' && typeof r.type === 'string') messages.set(r.id, r);
+  }
+  for (const m of messages.values()) {
+    const time = ms(m.timestamp);
+    s.startedAt ||= time;
+    s.updatedAt = Math.max(s.updatedAt, time);
+    const text = textOf(m.content).trim();
+    // "user" records also carry tool results (no text) and the context block Gemini CLI opens every session with.
+    if (m.type === 'user' && text && !/^<(?:session_context|system-reminder|hook_context)\b/.test(text) && s.prompts.at(-1)?.text !== text) s.prompts.push({ text, time });
+    if (m.type !== 'gemini') continue;
+    if (text) s.lastReply = text;
+    for (const c of Array.isArray(m.toolCalls) ? m.toolCalls.filter(isRecord) : []) {
+      const args = isRecord(c.args) ? c.args : {};
+      const at = ms(c.timestamp) || time;
+      if (c.name === 'run_shell_command') {
+        const res = blocks(c.result)
+          .map((b) => (isRecord(b.functionResponse) && isRecord(b.functionResponse.response) ? str(b.functionResponse.response.output) || str(b.functionResponse.response.error) : ''))
+          .join('\n');
+        const code = res.match(/^Exit Code: (\d+)/m)?.[1];
+        // A clean exit is recorded without a code. Anything still running, cancelled or killed has no result to trust.
+        const unknown = !/^(?:success|error)$/.test(str(c.status)) || /^(?:Signal|Background PIDs): (?!\(none\))/m.test(res);
+        const output = res.replace(/<\/?untrusted_context>\n?/g, '').replace(/^Output: /m, '').replace(/^(?:Exit Code|Process Group PGID): .*\n?/gm, '');
+        s.commands.push({ cmd: str(args.command), time: at, output, exit: code ? Number(code) : unknown ? undefined : c.status === 'error' ? 1 : 0 });
+      } else if (/^(?:replace|write_file)$/.test(str(c.name)) && c.status === 'success' && str(args.file_path)) {
+        const p = str(args.file_path);
+        s.edits.push({ path: isAbsolute(p) ? p : resolve(s.cwd || '.', p), time: at });
+      }
+    }
+  }
+  return s;
+}
+
+function geminiRoot(path: string): string {
+  try {
+    return readFileSync(join(path, '../../.project_root'), 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+const PARSERS: Record<AgentName, (path: string) => AgentSession> = { claude: parseClaudeSession, codex: parseCodexSession, gemini: parseGeminiSession };
+export const parseSession = (ref: { agent: AgentName; path: string }): AgentSession => PARSERS[ref.agent](ref.path);
+
+/** Which agent wrote this file, going by its first record. */
+export function sniffAgent(path: string): AgentName {
+  const head = firstLine(path);
+  return /"type":\s*"session_meta"/.test(head) ? 'codex' : /"projectHash"/.test(head) ? 'gemini' : 'claude';
+}
 
 // ── Finding sessions for a project ──
 
 const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
 const codexHome = () => process.env.CODEX_HOME || join(homedir(), '.codex');
+const geminiHome = () => join(process.env.GEMINI_CLI_HOME || homedir(), '.gemini');
 
 function firstLine(path: string): string {
   const fd = openSync(path, 'r');
@@ -247,14 +308,28 @@ function jsonlUnder(dir: string, depth: number): string[] {
 /** Sessions run in this project (its root or the current folder), newest first. */
 export function findSessions(dirs: string[], only?: AgentName): SessionRef[] {
   const out: SessionRef[] = [];
-  if (only !== 'codex') {
+  if (!only || only === 'claude') {
     for (const d of new Set(dirs)) {
       for (const path of jsonlUnder(join(claudeHome(), 'projects', d.replace(/[^A-Za-z0-9]/g, '-')), 0)) {
         out.push({ agent: 'claude', id: basename(path, '.jsonl'), path, mtime: statSync(path).mtimeMs });
       }
     }
   }
-  if (only !== 'claude') {
+  if (!only || only === 'gemini') {
+    const tmp = join(geminiHome(), 'tmp');
+    for (const project of existsSync(tmp) ? readdirSync(tmp) : []) {
+      for (const path of jsonlUnder(join(tmp, project, 'chats'), 0)) {
+        if (!dirs.includes(geminiRoot(path))) break; // one folder, one project
+        try {
+          const meta = JSON.parse(firstLine(path)) as Rec;
+          if (!meta.kind || meta.kind === 'main') out.push({ agent: 'gemini', id: str(meta.sessionId), path, mtime: statSync(path).mtimeMs });
+        } catch {
+          /* not a session file */
+        }
+      }
+    }
+  }
+  if (!only || only === 'codex') {
     const files = jsonlUnder(join(codexHome(), 'sessions'), 3)
       .map((path) => ({ path, mtime: statSync(path).mtimeMs }))
       .sort((a, b) => b.mtime - a.mtime)
@@ -272,9 +347,13 @@ export function findSessions(dirs: string[], only?: AgentName): SessionRef[] {
   return out.sort((a, b) => b.mtime - a.mtime);
 }
 
-/** The session this script is running inside, when the agent says so in the environment. */
-export function currentSessionId(): { agent: AgentName; id: string } | undefined {
-  if (process.env.CODEX_THREAD_ID) return { agent: 'codex', id: process.env.CODEX_THREAD_ID };
-  if (process.env.CLAUDECODE && process.env.CLAUDE_CODE_SESSION_ID) return { agent: 'claude', id: process.env.CLAUDE_CODE_SESSION_ID };
-  return undefined;
+/**
+ * The session this script is running inside, if any. Agents name it in the environment, except Gemini CLI, which only says
+ * it is running. One agent can start another and pass its variables on, so several can match: the one being written to is it.
+ */
+export function currentSession(all: SessionRef[], env: NodeJS.ProcessEnv = process.env): SessionRef | undefined {
+  const named = [env.CODEX_THREAD_ID, env.CLAUDECODE && env.CLAUDE_CODE_SESSION_ID];
+  const mine = all.filter((s) => named.includes(s.id));
+  const gemini = env.GEMINI_CLI ? all.find((s) => s.agent === 'gemini') : undefined;
+  return [...mine, ...(gemini ? [gemini] : [])].sort((a, b) => b.mtime - a.mtime)[0];
 }
