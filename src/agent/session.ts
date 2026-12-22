@@ -33,6 +33,7 @@ export interface AgentSession {
   commands: CommandRun[];
   edits: { path: string; time: number }[]; // through the agent's edit tools; shell edits show up in git instead
   lastReply: string;
+  lastReplyTime: number;
 }
 
 export interface SessionRef {
@@ -78,7 +79,7 @@ const cleanPrompt = (s: string) =>
     .trim();
 
 export function parseClaudeSession(path: string): AgentSession {
-  const s: AgentSession = { agent: 'claude', id: basename(path, '.jsonl'), path, cwd: '', startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: '' };
+  const s: AgentSession = { agent: 'claude', id: basename(path, '.jsonl'), path, cwd: '', startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: '', lastReplyTime: 0 };
   const pending = new Map<string, CommandRun>();
   const edits = new Map<string, { path: string; time: number }>();
   const addPrompt = (raw: string, time: number) => {
@@ -125,7 +126,7 @@ export function parseClaudeSession(path: string): AgentSession {
       addPrompt(textOf(r.message.content), time);
     } else if (r.type === 'assistant') {
       for (const b of content) {
-        if (b.type === 'text' && str(b.text).trim()) s.lastReply = str(b.text).trim();
+        if (b.type === 'text' && str(b.text).trim()) [s.lastReply, s.lastReplyTime] = [str(b.text).trim(), time];
         if (b.type !== 'tool_use' || !isRecord(b.input)) continue;
         const name = str(b.name);
         if (name === 'Bash') {
@@ -155,7 +156,7 @@ function codexCommand(args: Rec): string {
 }
 
 export function parseCodexSession(path: string): AgentSession {
-  const s: AgentSession = { agent: 'codex', id: '', path, cwd: '', startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: '' };
+  const s: AgentSession = { agent: 'codex', id: '', path, cwd: '', startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: '', lastReplyTime: 0 };
   const pending = new Map<string, CommandRun>();
   const patches = new Map<string, { path: string; time: number }[]>();
   const addPrompt = (text: string, time: number) => {
@@ -181,7 +182,10 @@ export function parseCodexSession(path: string): AgentSession {
       else if (p.type === 'item_completed' && isRecord(p.item) && p.item.type === 'UserMessage') addPrompt(textOf(p.item.content), time);
     } else if (r.type === 'response_item') {
       const id = str(p.call_id);
-      if (p.type === 'message' && p.role === 'assistant') s.lastReply = textOf(p.content).trim() || s.lastReply;
+      if (p.type === 'message' && p.role === 'assistant') {
+        const said = textOf(p.content).trim();
+        if (said) [s.lastReply, s.lastReplyTime] = [said, time];
+      }
       else if (p.type === 'function_call' && SHELL_TOOLS.test(str(p.name))) {
         let args: unknown;
         try {
@@ -216,7 +220,7 @@ export function parseCodexSession(path: string): AgentSession {
 // ── Gemini CLI ──
 
 export function parseGeminiSession(path: string): AgentSession {
-  const s: AgentSession = { agent: 'gemini', id: basename(path, '.jsonl'), path, cwd: geminiRoot(path), startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: '' };
+  const s: AgentSession = { agent: 'gemini', id: basename(path, '.jsonl'), path, cwd: geminiRoot(path), startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: '', lastReplyTime: 0 };
   // A message is written again under the same id each time it changes; the last version counts.
   const messages = new Map<string, Rec>();
   for (const r of records(path)) {
@@ -234,7 +238,7 @@ export function parseGeminiSession(path: string): AgentSession {
     // "user" records also carry tool results (no text) and the context block Gemini CLI opens every session with.
     if (m.type === 'user' && text && !/^<(?:session_context|system-reminder|hook_context)\b/.test(text) && s.prompts.at(-1)?.text !== text) s.prompts.push({ text, time });
     if (m.type !== 'gemini') continue;
-    if (text) s.lastReply = text;
+    if (text) [s.lastReply, s.lastReplyTime] = [text, time];
     for (const c of Array.isArray(m.toolCalls) ? m.toolCalls.filter(isRecord) : []) {
       const args = isRecord(c.args) ? c.args : {};
       const at = ms(c.timestamp) || time;

@@ -44,7 +44,7 @@ export function userRules(prompts: { text: string }[], max = 6): string[] {
     for (const raw of p.text.replace(/```[\s\S]*?```/g, '').split(/\n+|(?<=[.!?])\s+/)) {
       const s = raw.trim();
       if (s.length < 12 || s.length > 220 || s.endsWith('?')) continue;
-      if (/\b(?:do not|don'?t|never|always|must not|you must|only use|make sure|without (?:changing|touching|breaking)|avoid|keep (?:the|it|all))\b/i.test(s) && !/\bi (?:don'?t|do not)\b/i.test(s) && !out.includes(s)) out.push(s);
+      if (/\b(?:do not|don'?t|never|always|must not|you must|must (?:stay|remain|keep|still)|only use|make sure|without (?:changing|touching|breaking)|avoid|keep (?:the|it|all))\b/i.test(s) && !/\bi (?:don'?t|do not)\b/i.test(s) && !out.includes(s)) out.push(s);
     }
   }
   return out.slice(-max);
@@ -82,6 +82,8 @@ export function buildBrief(s: AgentSession, opts: { cwd: string; notes?: string;
     if (wrong) warnings.push(`The last reply says "${oneLine(claim, 140)}", but the last run of ${code(oneLine(wrong.cmd, 80))} ${wrong.verdict === 'failed' ? `**failed** (${wrong.why})` : /passed$/.test(wrong.verdict) ? 'was before the latest file changes' : `does not prove it (${wrong.why})`}. Run it again before relying on this.`);
     else if (!checks.length) warnings.push(`The last reply says "${oneLine(claim, 140)}", but the log shows no test, type check, lint or build.`);
   }
+  const after = s.commands.filter((c) => c.time > s.lastReplyTime).length;
+  if (s.lastReply && after) warnings.push(`The session stopped in the middle of work: ${count(after, 'command')} ran after its last message, so that message is behind.`);
   if (repo.dirty.length) warnings.push(`${count(repo.dirty.length, 'file')} not committed. This work exists only in this folder.`);
   if (repo.ahead) warnings.push(`${count(repo.ahead, 'commit')} not pushed to ${repo.upstream}.`);
   else if (repo.isGit && repo.commits.length && !repo.upstream) warnings.push(`Branch ${code(repo.branch || repo.head.slice(0, 7))} has no upstream, so its commits are only on this machine.`);

@@ -111,6 +111,9 @@ section{padding:76px 0 0}
 .power{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 @media (max-width:860px){.power{grid-template-columns:1fr}}
 .power .card{padding:22px}.power p{color:var(--ink-2);margin:8px 0 14px;font-size:15px}
+.handoff{padding:26px;display:flex;flex-wrap:wrap;gap:18px 28px;align-items:center;margin-bottom:34px}.handoff>div:first-child{flex:1 1 300px}.handoff p{color:var(--ink-2);margin-top:8px}
+.cmd{display:flex;gap:10px;align-items:center;flex:1 1 340px;min-width:0;padding:8px 8px 8px 16px;border-radius:14px;background:var(--sunk)}.cmd code{flex:1;min-width:0;font:600 14px/1.5 var(--f-mono);overflow-wrap:anywhere}
+.more-h{margin-bottom:14px}
 .power code{font:13px var(--f-mono);background:var(--sunk);padding:2px 6px;border-radius:6px;overflow-wrap:anywhere}
 .faq details{border-top:1px solid var(--line);padding:4px 0}
 .faq details:last-child{border-bottom:1px solid var(--line)}
@@ -230,10 +233,14 @@ ${d ? `<p class="proof">Measured in October 2026 on a real ChatGPT chat (<a href
 </div></section>
 
 <section id="power"><div class="wrap">
-<div class="sec-h"><div class="eyebrow">For power users and developers</div><h2 style="margin-top:12px">Go deeper.</h2></div>
+<div class="sec-h"><div class="eyebrow">For people who code with AI</div><h2 style="margin-top:12px">Switch coding agents mid-task.</h2>
+<p>The <b>handoff</b> skill reads the last agent's real session log, so the next one knows what you asked, the limits you set, and whether the tests really passed. It works even when that agent hit its limit and left no notes.</p></div>
+<div class="card handoff"><div><h3>Claude Code, Codex and Gemini CLI</h3><p>Install it, open your next agent, and say "pick up what Codex was doing". It runs on your machine and never uses the network.</p></div>
+<div class="cmd"><code id="hcmd">npx skills add nimb-ou/App --skill handoff</code><button class="btn dark sm" type="button" id="hcopy">Copy</button></div></div>
+<h3 class="more-h">More tools</h3>
 <div class="power">
-<div class="card"><h3>Browser extension</h3><p>Captures generated files as real bytes and attaches them in the next AI's composer for you.</p><a class="btn ghost sm" href="${BRAND.repo}/blob/claude/laughing-davinci-c048d8/docs/TESTING.md">Install guide</a></div>
-<div class="card"><h3>Connector (MCP)</h3><p>Let a model write its own handoff and another model pick it up by code. Server: <code>${escapeHtml(h.base + h.mcpDisplay)}</code></p><a class="btn ghost sm" href="${BRAND.repo}/blob/claude/laughing-davinci-c048d8/docs/EMBED.md">Set up</a></div>
+<div class="card"><h3>Browser extension</h3><p>Captures generated files as real bytes and attaches them in the next AI's composer for you.</p><a class="btn ghost sm" href="${BRAND.repo}/blob/main/docs/TESTING.md">Install guide</a></div>
+<div class="card"><h3>Connector (MCP)</h3><p>Let a model write its own handoff and another model pick it up by code. Server: <code>${escapeHtml(h.base + h.mcpDisplay)}</code></p><a class="btn ghost sm" href="${BRAND.repo}/blob/main/docs/EMBED.md">Set up</a></div>
 <div class="card"><h3>CLI and Claude Code</h3><p>Convert exports and share links offline, and snapshot Claude Code sessions before compaction.</p><a class="btn ghost sm" href="${BRAND.repo}">View on GitHub</a></div>
 </div></div></section>
 
@@ -262,6 +269,7 @@ const mac=/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent);$$('[d
 const sheet=$('#sheet');$$('[data-bm]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();if(sheet.open)toast('Drag it up into your bookmarks bar');else sheet.showModal()}));
 $$('[data-close]').forEach(b=>b.onclick=()=>sheet.close());sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close()});
 if(new URLSearchParams(location.search).has('deleted')){toast('Deleted. That link no longer works.');history.replaceState(null,'','/')}
+$('#hcopy').onclick=async()=>toast(await copy($('#hcmd').textContent)?'Copied. Run it in your project folder':'Copy blocked. Select the command instead');
 const pf=$('#pf'),pt=$('#pt'),perr=$('#perr'),pick=$('#pick'),pgo=$('#pgo');let fileName='';
 const send=async(text,name)=>{perr.textContent='';pgo.disabled=true;pgo.textContent='Packing…';
  try{const to=(pf.querySelector('input[name=to]:checked')||{}).value||'link';

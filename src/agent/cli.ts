@@ -140,6 +140,7 @@ function run(argv: string[]): number {
     // While writing about itself, the command that is running now has no result yet. That is not news.
     if (ref.id && ref.id === currentSession([ref])?.id) while (s.commands.length && s.commands.at(-1)!.exit === undefined) s.commands.pop();
     if (!s.prompts.length && !s.commands.length && !s.lastReply) throw new Error(`${ref.path} has no conversation in it.`);
+    if (a.cmd === 'write') s.lastReplyTime = Infinity; // written on purpose, so nothing was cut off
     const b = buildBrief(s, { cwd, notes: a.cmd === 'write' ? readNotes() : '', redact: a.redact });
     if (a.stdout) {
       console.log(b.markdown);

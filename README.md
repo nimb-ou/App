@@ -10,12 +10,16 @@ npx skills add nimb-ou/App --skill handoff
 
 - **"Hand this off"** writes a short brief: what you asked, the limits you set, what changed, and how each test really ended.
 - **"Pick up what Codex was doing"** works even if that agent hit its limit and left no notes. The skill reads its session log.
+- **Tested on a cut-off job.** A real Claude session was stopped partway through a four-step task. Fresh sessions with the skill finished all
+  four steps 4 times out of 4. Without it, 0 out of 4 did, and all four said the job was done.
 - **Facts and claims stay apart.** The brief is built from the log and git by a script. The previous agent's own words are marked as unchecked,
   and it warns when they contradict the log.
 - **Nothing leaves your machine.** No network access, no dependencies, 40 KB. Briefs stay out of git, with keys and emails redacted.
 
 Reads Claude Code, Codex and Gemini CLI logs. Any agent can read the brief it writes. Cursor logs are not supported yet.
 How it was built and tested: [journal 12](docs/journal/2026-12-22-12-handoff-skill.md).
+
+Owner's to-do list: [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md).
 
 ## Baton for chat apps
 
@@ -72,7 +76,7 @@ Brand and design system: [docs/brand/BRAND.md](docs/brand/BRAND.md). Chrome Web 
 
 ## Deeper capture: extension and connectors
 
-1. **Extension (no server):** download [`extension/baton-extension.zip`](https://github.com/nimb-ou/App/raw/claude/laughing-davinci-c048d8/extension/baton-extension.zip),
+1. **Extension (no server):** download [`extension/baton-extension.zip`](https://github.com/nimb-ou/App/raw/main/extension/baton-extension.zip),
    unzip, open `chrome://extensions` → Developer mode → **Load unpacked**. A **BATON** button appears on chatgpt.com, claude.ai and gemini.google.com:
    **Capture** → **Continue in Claude / ChatGPT / Gemini**.
 2. **Inside the models (pickup codes):** deploy the relay for free with

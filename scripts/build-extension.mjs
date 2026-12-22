@@ -20,7 +20,7 @@ const manifest = {
   manifest_version: 3,
   name: 'Baton: move AI chats between ChatGPT, Claude & Gemini',
   short_name: 'Baton',
-  version: '0.4.0',
+  version: '0.5.0',
   description: 'Continue any ChatGPT, Claude or Gemini chat in another AI, with the prompts, tool outputs and files, and a list of what didn\'t transfer.',
   minimum_chrome_version: '111',
   icons,

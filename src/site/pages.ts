@@ -36,7 +36,7 @@ export function privacyPage(ttlDays: number): string {
 <li>No selling or training on your chats.</li>
 <li>Obvious secrets (API keys, tokens) are redacted from handoffs automatically, but check before sharing.</li></ul>
 <h2>Want full control?</h2>
-<p>Run your own Baton server for free on Cloudflare with one command. The bookmark then talks only to your server. See <a href="${BRAND.repo}/blob/claude/laughing-davinci-c048d8/docs/DEPLOY.md">the deploy guide</a>.</p>
+<p>Run your own Baton server for free on Cloudflare with one command. The bookmark then talks only to your server. See <a href="${BRAND.repo}/blob/main/docs/DEPLOY.md">the deploy guide</a>.</p>
 </main>`,
   });
 }
