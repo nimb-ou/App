@@ -238,7 +238,7 @@ var textOf = (content) => blocks(content).map((b) => str(b.text)).filter(Boolean
 var HARNESS = /^\s*<(task-notification|local-command|command-name|command-message|bash-input|bash-stdout|user-memory-input)/;
 var cleanPrompt = (s) => s.replace(/<(system-reminder|local-command-caveat|command-name|command-message|command-args|local-command-stdout)\b[^>]*>[\s\S]*?<\/\1>/g, "").trim();
 function parseClaudeSession(path) {
-  const s = { agent: "claude", id: basename(path, ".jsonl"), path, cwd: "", startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: "" };
+  const s = { agent: "claude", id: basename(path, ".jsonl"), path, cwd: "", startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: "", lastReplyTime: 0 };
   const pending = /* @__PURE__ */ new Map();
   const edits = /* @__PURE__ */ new Map();
   const addPrompt = (raw, time) => {
@@ -284,7 +284,7 @@ function parseClaudeSession(path) {
       addPrompt(textOf(r.message.content), time);
     } else if (r.type === "assistant") {
       for (const b of content) {
-        if (b.type === "text" && str(b.text).trim()) s.lastReply = str(b.text).trim();
+        if (b.type === "text" && str(b.text).trim()) [s.lastReply, s.lastReplyTime] = [str(b.text).trim(), time];
         if (b.type !== "tool_use" || !isRecord(b.input)) continue;
         const name = str(b.name);
         if (name === "Bash") {
@@ -309,7 +309,7 @@ function codexCommand(args) {
   return str(c);
 }
 function parseCodexSession(path) {
-  const s = { agent: "codex", id: "", path, cwd: "", startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: "" };
+  const s = { agent: "codex", id: "", path, cwd: "", startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: "", lastReplyTime: 0 };
   const pending = /* @__PURE__ */ new Map();
   const patches = /* @__PURE__ */ new Map();
   const addPrompt = (text, time) => {
@@ -334,8 +334,10 @@ function parseCodexSession(path) {
       else if (p.type === "item_completed" && isRecord(p.item) && p.item.type === "UserMessage") addPrompt(textOf(p.item.content), time);
     } else if (r.type === "response_item") {
       const id = str(p.call_id);
-      if (p.type === "message" && p.role === "assistant") s.lastReply = textOf(p.content).trim() || s.lastReply;
-      else if (p.type === "function_call" && SHELL_TOOLS.test(str(p.name))) {
+      if (p.type === "message" && p.role === "assistant") {
+        const said = textOf(p.content).trim();
+        if (said) [s.lastReply, s.lastReplyTime] = [said, time];
+      } else if (p.type === "function_call" && SHELL_TOOLS.test(str(p.name))) {
         let args;
         try {
           args = JSON.parse(str(p.arguments));
@@ -366,7 +368,7 @@ function parseCodexSession(path) {
   return s;
 }
 function parseGeminiSession(path) {
-  const s = { agent: "gemini", id: basename(path, ".jsonl"), path, cwd: geminiRoot(path), startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: "" };
+  const s = { agent: "gemini", id: basename(path, ".jsonl"), path, cwd: geminiRoot(path), startedAt: 0, updatedAt: 0, prompts: [], commands: [], edits: [], lastReply: "", lastReplyTime: 0 };
   const messages = /* @__PURE__ */ new Map();
   for (const r of records(path)) {
     if (typeof r.sessionId === "string") {
@@ -382,7 +384,7 @@ function parseGeminiSession(path) {
     const text = textOf(m.content).trim();
     if (m.type === "user" && text && !/^<(?:session_context|system-reminder|hook_context)\b/.test(text) && s.prompts.at(-1)?.text !== text) s.prompts.push({ text, time });
     if (m.type !== "gemini") continue;
-    if (text) s.lastReply = text;
+    if (text) [s.lastReply, s.lastReplyTime] = [text, time];
     for (const c of Array.isArray(m.toolCalls) ? m.toolCalls.filter(isRecord) : []) {
       const args = isRecord(c.args) ? c.args : {};
       const at = ms(c.timestamp) || time;
@@ -500,7 +502,7 @@ function userRules(prompts, max = 6) {
     for (const raw of p.text.replace(/```[\s\S]*?```/g, "").split(/\n+|(?<=[.!?])\s+/)) {
       const s = raw.trim();
       if (s.length < 12 || s.length > 220 || s.endsWith("?")) continue;
-      if (/\b(?:do not|don'?t|never|always|must not|you must|only use|make sure|without (?:changing|touching|breaking)|avoid|keep (?:the|it|all))\b/i.test(s) && !/\bi (?:don'?t|do not)\b/i.test(s) && !out.includes(s)) out.push(s);
+      if (/\b(?:do not|don'?t|never|always|must not|you must|must (?:stay|remain|keep|still)|only use|make sure|without (?:changing|touching|breaking)|avoid|keep (?:the|it|all))\b/i.test(s) && !/\bi (?:don'?t|do not)\b/i.test(s) && !out.includes(s)) out.push(s);
     }
   }
   return out.slice(-max);
@@ -532,6 +534,8 @@ function buildBrief(s, opts) {
     if (wrong) warnings.push(`The last reply says "${oneLine(claim, 140)}", but the last run of ${code(oneLine(wrong.cmd, 80))} ${wrong.verdict === "failed" ? `**failed** (${wrong.why})` : /passed$/.test(wrong.verdict) ? "was before the latest file changes" : `does not prove it (${wrong.why})`}. Run it again before relying on this.`);
     else if (!checks.length) warnings.push(`The last reply says "${oneLine(claim, 140)}", but the log shows no test, type check, lint or build.`);
   }
+  const after = s.commands.filter((c) => c.time > s.lastReplyTime).length;
+  if (s.lastReply && after) warnings.push(`The session stopped in the middle of work: ${count(after, "command")} ran after its last message, so that message is behind.`);
   if (repo.dirty.length) warnings.push(`${count(repo.dirty.length, "file")} not committed. This work exists only in this folder.`);
   if (repo.ahead) warnings.push(`${count(repo.ahead, "commit")} not pushed to ${repo.upstream}.`);
   else if (repo.isGit && repo.commits.length && !repo.upstream) warnings.push(`Branch ${code(repo.branch || repo.head.slice(0, 7))} has no upstream, so its commits are only on this machine.`);
@@ -740,6 +744,7 @@ ${d.lines.map((l) => `- ${l}`).join("\n")}`);
     const s = parseSession(ref);
     if (ref.id && ref.id === currentSession([ref])?.id) while (s.commands.length && s.commands.at(-1).exit === void 0) s.commands.pop();
     if (!s.prompts.length && !s.commands.length && !s.lastReply) throw new Error(`${ref.path} has no conversation in it.`);
+    if (a.cmd === "write") s.lastReplyTime = Infinity;
     const b = buildBrief(s, { cwd, notes: a.cmd === "write" ? readNotes() : "", redact: a.redact });
     if (a.stdout) {
       console.log(b.markdown);

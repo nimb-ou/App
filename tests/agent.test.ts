@@ -119,8 +119,14 @@ describe('reading logs', () => {
     assert.equal(currentSession(all, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'c1' })?.id, 'c1');
     assert.equal(currentSession(all, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'elsewhere' }), undefined);
   });
+  it('says when a session was cut off in the middle of work', () => {
+    const dir = repo('cut');
+    const log = (rows: object[]) => buildBrief(parseClaudeSession(claudeLog(dir, join(tmp, `${Math.random()}.jsonl`), [human('Go'), ...rows])), { cwd: dir }).warnings.join();
+    assert.match(log([say('Step 1 done.'), bash('b1', 'npm test'), result('b1', 'Error: Exit code 1', true)]), /stopped in the middle of work: 1 command ran after/);
+    assert.doesNotMatch(log([bash('b1', 'npm test'), result('b1', 'ok'), say('Done.')]), /stopped in the middle/);
+  });
   it('finds the limits a user set without inventing them', () => {
-    assert.deepEqual(userRules([{ text: "Add login. Don't touch the billing code.\nThere must be a lot of ideas here. I don't know why it fails. Should we never cache?" }]), ["Don't touch the billing code."]);
+    assert.deepEqual(userRules([{ text: "Add login. Don't touch the billing code.\nThere must be a lot of ideas here. I don't know why it fails. Should we never cache? The output must stay the same." }]), ["Don't touch the billing code.", 'The output must stay the same.']);
   });
 });
 

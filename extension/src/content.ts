@@ -60,7 +60,7 @@ window.addEventListener('message', (e) => {
 });
 
 // ───────── debug log (for "Copy debug report"; never includes conversation text) ─────────
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const debugLog: string[] = [];
 function log(m: string): void {
   debugLog.push(`${new Date().toISOString().slice(11, 19)} ${m}`);

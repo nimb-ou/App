@@ -21,7 +21,7 @@ If something fails, the panel or the new tab shows the exact error. Send that.
 
 ## 0. Install the extension (2 minutes)
 
-1. Download [`extension/baton-extension.zip`](https://github.com/nimb-ou/App/raw/claude/laughing-davinci-c048d8/extension/baton-extension.zip) and unzip it.
+1. Download [`extension/baton-extension.zip`](https://github.com/nimb-ou/App/raw/main/extension/baton-extension.zip) and unzip it.
 2. Open `chrome://extensions` (Edge: `edge://extensions`) → switch on **Developer mode** (top right).
 3. **Load unpacked** → select the unzipped `baton-extension` folder.
 4. Optional: pin the Baton icon in the toolbar.
